@@ -1,0 +1,9 @@
+# Accepted host-value lines in the publish set. Format: <path><TAB><sha256 of the exact line text without the line end>.
+# A maintainer accepts each line by hash. The reasons are in docs/secret-handling.md,
+# section "Accepted host values in the publish set". A changed line is a finding again. Run sh tests/test_scan.sh after an edit.
+# Compute a hash: sed -n '<line>p' <path> | tr -d '\n' | sha256sum   (macOS: shasum -a 256)
+packages/tenantext/tracker/tests/fixtures/pipeline-previous-brief.md	bbf9adced496a8872e340596f2d992eefb8d80aaefe4c01cff4de57248afb415
+packages/tenantext/tracker/tests/fixtures/pipeline-previous-brief.md	19e7d2b026bbe907179f1195344f7a7f41eb9ac5905689ace0d3222b99918481
+packages/tenantext/tracker/tests/fixtures/pipeline-previous-brief.md	c3b670c51297d524b135ddf7f820e012353370181ee8c140920323b62fac2b40
+packages/tenantext/tracker/tests/fixtures/pipeline-previous-brief.md	d7fabcddaa5f0aa31b6da1b2be70fba8139dd1622df4028aa3cd8023f80d6465
+packages/tenantext/tracker/tests/fixtures/pipeline-synthesis-long.md	6b1054278842fa581a76cce961240101cb3affb342877a8d7594bf66ddb63bb4

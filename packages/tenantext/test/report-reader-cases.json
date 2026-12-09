@@ -1,0 +1,225 @@
+    {
+  "about": "Report messages for the report reader extensions/next-prompt/report.ts (test/next-prompt.test.ts) and for the class in the Travelr reader packages/servr/server/travelr_job.py (tests/test_travelr_job.py). It gives the class: report, ambiguous or missing. For a report, draft is the label of the next-prompt draft, or null for no draft. dialog is the text of an earlier assistant message that opened the question tool before the final message.",
+  "cases": [
+    {
+      "name": "valid detailed report with one unconditional Agent action",
+      "text": "The notes are ready, and the check passes (12 pass, 0 fail).\n\n## Next\n\n- **[A]** Agent: Read the notes.",
+      "class": "report",
+      "draft": "A"
+    },
+    {
+      "name": "two readable Next headings with different actors",
+      "text": "The notes are ready, and the check passes (12 pass, 0 fail).\n\n## Next\n\n- **[A]** Owner decides: Keep the notes, or remove them.\n\n## Next\n\n- **[A]** Agent: Read the notes.",
+      "class": "ambiguous"
+    },
+    {
+      "name": "warning before the block",
+      "text": "The notes are ready, and the check passes (12 pass, 0 fail).\n\n**Warning:** The tag is public.\n\n## Next\n\n- **[A]** Agent: Read the notes.",
+      "class": "report",
+      "draft": null
+    },
+    {
+      "name": "warning after the block",
+      "text": "The notes are ready, and the check passes (12 pass, 0 fail).\n\n## Next\n\n- **[A]** Agent: Read the notes.\n\n**Warning:** The tag is public.",
+      "class": "report",
+      "draft": null
+    },
+    {
+      "name": "U+2063 in an action text",
+      "text": "The notes are ready, and the check passes (12 pass, 0 fail).\n\n## Next\n\n- **[A]** Agent: Read the\u2063notes.",
+      "class": "ambiguous"
+    },
+    {
+      "name": "U+202E in an action text",
+      "text": "The notes are ready, and the check passes (12 pass, 0 fail).\n\n## Next\n\n- **[A]** Agent: Read the\u202enotes.",
+      "class": "ambiguous"
+    },
+    {
+      "name": "carriage return alone as line end",
+      "text": "The notes are ready, and the check passes (12 pass, 0 fail).\r\r## Next\r\r- **[A]** Agent: Read the notes.",
+      "class": "missing"
+    },
+    {
+      "name": "U+2028 inside an action",
+      "text": "The notes are ready, and the check passes (12 pass, 0 fail).\n\n## Next\n\n- **[A]** Agent: Read the\u2028notes.",
+      "class": "ambiguous"
+    },
+    {
+      "name": "syntax 2 report with prose under a Next heading",
+      "text": "**REPORT 1** The notes are ready\n- **[1]** Done: The notes are on the branch.\n**Next:**\n- **[a]** Agent: Read the notes.\n\n## Next\n\n- Useful reading.",
+      "class": "report",
+      "draft": "a"
+    },
+    {
+      "name": "syntax 2 report plus a detailed Next block",
+      "text": "**REPORT 1** The notes are ready\n- **[1]** Done: The notes are on the branch.\n**Next:**\n- **[a]** Agent: Read the notes.\n\nThe notes are ready, and the check passes (12 pass, 0 fail).\n\n## Next\n\n- **[A]** Agent: Read the notes.",
+      "class": "ambiguous"
+    },
+    {
+      "name": "syntax 2 report with U+2063 in its action",
+      "text": "**REPORT 1** The notes are ready\n- **[1]** Done: The notes are on the branch.\n**Next:**\n- **[a]** Agent: Read the\u2063notes.",
+      "class": "report",
+      "draft": null
+    },
+    {
+      "name": "Next heading only inside a code fence",
+      "text": "The notes are ready.\n\n```markdown\nThe notes are ready, and the check passes (12 pass, 0 fail).\n\n## Next\n\n- **[A]** Agent: Read the notes.\n```",
+      "class": "missing"
+    },
+    {
+      "name": "blank-separated action after the block is not an action",
+      "text": "The notes are ready, and the check passes (12 pass, 0 fail).\n\n## Next\n\n- **[A]** Agent: Read the notes.\n\n- **[B]** Owner decides: Keep the notes, or remove them.",
+      "class": "report",
+      "draft": "A"
+    },
+    {
+      "name": "chat answer that ends with a Next heading and ordinary bullets",
+      "text": "Here is what to read.\n\n## Next\n\n- The notes of the check.\n- The log of the build.",
+      "class": "ambiguous"
+    },
+    {
+      "name": "accents and non-Latin letters still give a draft",
+      "text": "The notes are ready, and the check passes (12 pass, 0 fail).\n\n## Next\n\n- **[A]** Agent: Lies die Gr\u00f6\u00dfe nach: caf\u00e9, \u043f\u0440\u0438\u0432\u0435\u0442, \u65e5\u672c\u8a9e \u2014 \u201cok\u201d.",
+      "class": "report",
+      "draft": "A"
+    },
+    {
+      "name": "final message after an answered dialog",
+      "dialog": "The picker is on `main`, and its tests pass (12 pass, 0 fail).\n\n## Next\n\n- **[A]** Owner decides: Close the picker task, or keep it open.",
+      "text": "You chose to keep the picker task open, so it stays open until the browser check.\n\n## Next\n\n- **[A]** Agent: Run the browser check of the picker.",
+      "class": "report",
+      "draft": "A"
+    },
+    {
+      "name": "syntax 2 report with a Next heading over a None line that holds U+2029",
+      "text": "**REPORT 1** Ready\n- **[1]** Done: Ready.\n**Next:**\n- **[a]** Agent: Read notes.\n\n## Next\nNone. Read\u2029notes.",
+      "class": "report",
+      "draft": "a"
+    },
+    {
+      "name": "detailed report after a quote line that holds a lone carriage return and a compact head line",
+      "text": "> Head:\r**OUTCOME** Ready\nReady.\n\n## Next\n- **[A]** Agent: Read notes.",
+      "class": "report",
+      "draft": "A"
+    },
+    {
+      "name": "detailed syntax 2 with one unconditional Agent action",
+      "text": "The notes are ready, and the check passes (12 pass, 0 fail).\n\n## ✓ Done\n\n1. **Notes** - The notes are on the branch.\n\n---\n\n## Agent\n\n- **[A]** Read the notes.",
+      "class": "report",
+      "draft": "A"
+    },
+    {
+      "name": "detailed syntax 2 with an Owner action first",
+      "text": "The notes are ready, and the check passes (12 pass, 0 fail).\n\n## ✓ Done\n\n1. **Notes** - The notes are on the branch.\n\n---\n\n## Owner\n\n- **[A]** Decide: Keep the notes, or remove them.\n\n## Agent\n\n- **[B]** Read the notes.",
+      "class": "report",
+      "draft": null
+    },
+    {
+      "name": "detailed syntax 2 with a condition on the Agent action",
+      "text": "The notes are ready, and the check passes (12 pass, 0 fail).\n\n## ✓ Done\n\n1. **Notes** - The notes are on the branch.\n\n---\n\n## Agent\n\n- **[A]** *After the review:* Read the notes.",
+      "class": "report",
+      "draft": null
+    },
+    {
+      "name": "detailed syntax 2 with a warning in a quote line",
+      "text": "The notes are ready, and the check passes (12 pass, 0 fail).\n\n> **Warning:** The tag is public.\n\n## ✓ Done\n\n1. **Notes** - The notes are on the branch.\n\n---\n\n## Agent\n\n- **[A]** Read the notes.",
+      "class": "report",
+      "draft": null
+    },
+    {
+      "name": "detailed syntax 2 with a quote line that is not a warning",
+      "text": "The notes are ready, and the check passes (12 pass, 0 fail).\n\n> The tag is public.\n\n## ✓ Done\n\n1. **Notes** - The notes are on the branch.\n\n---\n\n## Agent\n\n- **[A]** Read the notes.",
+      "class": "report",
+      "draft": "A"
+    },
+    {
+      "name": "detailed syntax 2 with no action",
+      "text": "The notes are ready, and the check passes (12 pass, 0 fail).\n\n## ✓ Done\n\n1. **Notes** - The notes are on the branch.\n\n---\n\n## Next\n\nNone. No work is left.",
+      "class": "report",
+      "draft": null
+    },
+    {
+      "name": "detailed syntax 2 with no --- line before the actions",
+      "text": "The notes are ready, and the check passes (12 pass, 0 fail).\n\n## Agent\n\n- **[A]** Read the notes.",
+      "class": "ambiguous"
+    },
+    {
+      "name": "detailed syntax 2 with the labels restarted in the Agent section",
+      "text": "The notes are ready, and the check passes (12 pass, 0 fail).\n\n## ✓ Done\n\n1. **Notes** - The notes are on the branch.\n\n---\n\n## Owner\n\n- **[A]** Do: Start the runner.\n\n## Agent\n\n- **[A]** Read the notes.",
+      "class": "ambiguous"
+    },
+    {
+      "name": "detailed syntax 1 Next block and a syntax 2 Agent section",
+      "text": "The notes are ready, and the check passes (12 pass, 0 fail).\n\n## Next\n\n- **[A]** Agent: Read the notes.\n\n---\n\n## Agent\n\n- **[B]** Read the log.",
+      "class": "ambiguous"
+    },
+    {
+      "name": "compact syntax 2 report plus a detailed syntax 2 Agent section",
+      "text": "**REPORT 1** The notes are ready\n- **[1]** Done: The notes are on the branch.\n**Next:**\n- **[a]** Agent: Read the notes.\n\n---\n\n## Agent\n\n- **[A]** Read the notes.",
+      "class": "ambiguous"
+    },
+    {
+      "name": "compact syntax 2 report with a warning in a quote line",
+      "text": "**REPORT 1** The notes are ready\n- **[1]** Done: The notes are on the branch.\n**Next:**\n- **[a]** Agent: Read the notes.\n\n> **Warning:** The tag is public.",
+      "class": "report",
+      "draft": null
+    },
+    {
+      "name": "detailed syntax 2 with an actor word under the Agent heading",
+      "text": "The notes are ready, and the check passes (12 pass, 0 fail).\n\n---\n\n## Agent\n\n- **[A]** Owner decides: Keep the notes, or remove them.",
+      "class": "ambiguous"
+    },
+    {
+      "name": "detailed syntax 2 with a Decide row under the Agent heading",
+      "text": "The notes are ready, and the check passes (12 pass, 0 fail).\n\n---\n\n## Agent\n\n- **[A]** Decide: Keep the notes, or remove them.",
+      "class": "ambiguous"
+    },
+    {
+      "name": "detailed syntax 2 with a condition that holds a colon",
+      "text": "The notes are ready, and the check passes (12 pass, 0 fail).\n\n---\n\n## Agent\n\n- **[A]** *After 09:00:* Read the notes.",
+      "class": "ambiguous"
+    },
+    {
+      "name": "detailed syntax 2 with an action row after an empty line in the Agent section",
+      "text": "The notes are ready, and the check passes (12 pass, 0 fail).\n\n---\n\n## Agent\n\n- **[A]** Read the notes.\n\n- **[B]** *After the review:* Read the other notes.",
+      "class": "ambiguous"
+    },
+    {
+      "name": "detailed syntax 2 with a lowercase action row after an empty line in the Agent section",
+      "text": "The notes are ready, and the check passes (12 pass, 0 fail).\n\n---\n\n## Agent\n\n- **[A]** Read the notes.\n\n- **[b]** *After the review:* Read the other notes.",
+      "class": "ambiguous"
+    },
+    {
+      "name": "detailed syntax 2 with an indented action row after an empty line in the Agent section",
+      "text": "The notes are ready, and the check passes (12 pass, 0 fail).\n\n---\n\n## Agent\n\n- **[A]** Read the notes.\n\n - **[B]** *After the review:* Read the other notes.",
+      "class": "ambiguous"
+    },
+    {
+      "name": "detailed syntax 1 with an Owner subject heading over ordinary text",
+      "text": "The notes are ready, and the check passes (12 pass, 0 fail).\n\n## Owner\n\nThe owner sent a note.\n\n## Next\n\n- **[A]** Agent: Read the notes.",
+      "class": "report",
+      "draft": "A"
+    },
+    {
+      "name": "ordinary message with an Owner heading over ordinary text",
+      "text": "These are the settings fields.\n\n## Owner\n\nThis field names the team.",
+      "class": "missing"
+    },
+    {
+      "name": "detailed syntax 2 Owner block with no --- line",
+      "text": "The notes are ready, and the check passes (12 pass, 0 fail).\n\n## Owner\n\n- **[A]** Decide: Keep the notes, or remove them.",
+      "class": "ambiguous"
+    },
+    {
+      "name": "compact syntax 2 report with a plain warning after the block",
+      "text": "**REPORT 1** The notes are ready\n- **[1]** Done: The notes are on the branch.\n**Next:**\n- **[a]** Agent: Read the notes.\n\n**Warning:** The log is incomplete.",
+      "class": "report",
+      "draft": null
+    },
+    {
+      "name": "detailed syntax 2 with --- as its first line",
+      "text": "---\n\n## Agent\n\n- **[A]** Read the notes.",
+      "class": "ambiguous"
+    }
+  ]
+}

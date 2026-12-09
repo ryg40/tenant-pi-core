@@ -1,0 +1,37 @@
+{
+  "roles": {
+    "worker": {
+      "pi": {
+        "model": "<provider>/<model>",
+        "thinking": "high"
+      },
+      "claude": {
+        "model": "<alias>",
+        "thinking": "high"
+      },
+      "agy": {
+        "model": "<slug of agy models>"
+      }
+    },
+    "reviewer": {
+      "slots": {
+        "1": {
+          "harness": "pi",
+          "model": "<provider>/<model>",
+          "thinking": "high"
+        },
+        "2": {
+          "harness": "agy",
+          "model": "<slug of agy models>",
+          "thinking": "medium"
+        },
+        "3": {
+          "harness": "claude",
+          "account": "2",
+          "model": "<model ID>",
+          "thinking": "high"
+        }
+      }
+    }
+  }
+}

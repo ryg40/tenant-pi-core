@@ -1,0 +1,78 @@
+{
+  "name": "tenantext",
+  "version": "1.0.0",
+  "description": "Pi extension suite with language rules, Codex routing, Copilot, Anthropic and Codex quota meters, context warnings, an operations dashboard, and a setup doctor.",
+  "license": "MIT",
+  "type": "module",
+  "private": true,
+  "keywords": [
+    "pi-package",
+    "pi-extension",
+    "pi"
+  ],
+  "engines": {
+    "node": ">=24.0.0 <25"
+  },
+  "scripts": {
+    "test": "SERVR_TRAVELR_NO_JOB=1 node --experimental-strip-types --no-warnings --test test/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "doctor": "node --experimental-strip-types --no-warnings scripts/doctor.ts"
+  },
+  "pi": {
+    "extensions": [
+      "./extensions/tenantext/index.ts",
+      "./extensions/codex-accounts/index.ts",
+      "./extensions/context-meter/index.ts",
+      "./extensions/ops-footer/index.ts",
+      "./extensions/copilot-usage/index.ts",
+      "./extensions/anthropic-usage/index.ts",
+      "./extensions/doctor/index.ts",
+      "./extensions/resources/index.ts",
+      "./extensions/herdr-watch/index.ts",
+      "./extensions/next-prompt/index.ts",
+      "./extensions/cross-session-recall/index.ts",
+      "./extensions/command-rules/index.ts",
+      "./extensions/settled-compact/index.ts",
+      "./extensions/bench-meter/index.ts"
+    ],
+    "skills": [
+      "./skills"
+    ],
+    "prompts": [
+      "./prompts"
+    ]
+  },
+  "files": [
+    "extensions",
+    "owner-popup",
+    "claude-code",
+    "src",
+    "skills",
+    "prompts",
+    "README.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "licenses"
+  ],
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
+  },
+  "peerDependenciesMeta": {
+    "@earendil-works/pi-ai": {
+      "optional": true
+    },
+    "@earendil-works/pi-coding-agent": {
+      "optional": true
+    },
+    "@earendil-works/pi-tui": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "typebox": "1.3.27",
+    "typescript": "7.0.2"
+  }
+}

@@ -1,0 +1,23 @@
+node_modules/
+*.log
+*.tgz
+.DS_Store
+
+# Local review state, never committed
+.human-review/
+
+# Claude Design runtime, not part of the product
+videos/
+
+# Local launch and review artifacts
+output/
+
+# Host deployment state and approved project mounts
+.local/
+workspace/
+compose.projects.yml
+__pycache__/
+
+# The build output of the app page (walkr build: app/build/) and the work folder of SvelteKit
+app/build/
+app/.svelte-kit/
