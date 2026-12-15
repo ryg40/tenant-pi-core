@@ -920,6 +920,24 @@ An overview for people, with a picture of the Herdr app, is in
   Unverified ownership, unreadable descriptors or child listings, zero or
   multiple presence locks, a missing transcript, or no `/proc` (such as macOS)
   gives `null`.
+  For a Pi coordinator, the live `desktop-chat` child record of the terminal
+  (app `pi`, title the session ID, msg the session file) wins over the saved
+  session link when live `hc` agent metadata names Pi, the foreground
+  program is `pi`, and the foreground `argv` names no other agent. The `argv`
+  check reads the program of `argv[0]`, or the script after `node`, `nodejs`
+  or `bun`, as the Herdr app does. It does not read shell wrappers such as
+  `bash -lc`. The count comes from that one file: a regular file, not a link,
+  under `sessions` of a Pi agent directory, whose header has that ID and an
+  absolute working directory with the same real path as an absolute working
+  directory of the terminal. A record that is `null`, that
+  fails a check, or whose file has no turn after its last compaction gives
+  `null`. Without the record or the live Pi evidence, the saved-link count
+  stays. This count is for display only: `--coordinator-tokens`, and
+  `coordinator_tokens` and the preview of `--dry-run`. A real `--set` does not
+  read the record. The handoff decision, the notice and the revalidation use
+  the saved-link count only. A preview line that names a handoff or its skip
+  reason shows the saved-link count, marked `saved` when the display count
+  differs.
   `--set` and its `--dry-run` use the same coordinator fallback rule for
   `coordinator_tokens`, and require a single fallback candidate for handoff and
   role-models notice (two or more fallback candidates of any harness suppress
