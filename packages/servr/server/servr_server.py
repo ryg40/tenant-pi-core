@@ -1399,8 +1399,9 @@ def peer_refusal(handler):
     On Linux the TCP tables name the user of each socket. The kernel adds the client socket of a connection to its
     tables before this server accepts it, so a retry would not help. No line can mean a closed client, a client in
     another network namespace, or a read that stopped at a limit of table_rows before the line; a line found before
-    the stop counts. Another user, no line or a table that cannot be read: refused. macOS and the other platforms
-    have no such table in the standard library: None, so a program of another local user gets the page there."""
+    the stop counts. Another user, no line or a table that cannot be read: refused. Elsewhere, including macOS,
+    this check adds no restriction. Local requests still need login, but another local user can get the public
+    Walkr page when a public origin is configured."""
     if not local_sockets.LINUX:
         return None
     try:

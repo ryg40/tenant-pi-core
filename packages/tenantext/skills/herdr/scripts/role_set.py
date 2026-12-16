@@ -3,12 +3,15 @@
 
 Usage: herdr-role-set --set '<json>' [--dry-run]
        herdr-role-set --models
+       herdr-role-set --active <family> <account>
        herdr-role-set --coordinator <space> <tab> [--dry-run]
        herdr-role-set --coordinator-tokens
 
 Runs on the computer of the space with no HC_TERMINAL_ID, no HERDR_ENV and no init.py record.
 Takes the space only from --set JSON. --models prints the Copilot models of the live Pi listing and the model table
 of the owner (`table`: its rows, and the row that each fixed label follows), read-only: no pane, no file, no hc call.
+`table.set_active` signals support for --active. Only the owner picks the active account in the Role models panel.
+--active saves that choice and prints the updated table without a Copilot listing, an hc call or a pane.
 A role label can be a table label `table/<harness>/<name>`; a fixed label whose exact model at its level is in one row
 follows that row. Each launch of such a choice takes the active account of the row, and its texts name the row. A
 text in which the readers of the new coordinator do not read that name back as the row is not given (SPAWN.md, "Role
@@ -43,7 +46,8 @@ Exit codes (see contract.json, entry role_set):
   0  dry run printed, empty or unknown space, or all actions finished
   1  an action, herdr-core call, or internal error failed, or a choice of the run that Start cannot carry (the model
      table refuses its launch, or no text reads back as it)
-  2  bad input (unknown label, unknown version, missing/invalid space, or a table label that cannot start)
+  2  bad input (unknown label, unknown version, missing/invalid space, a table label that cannot start,
+     or a refused --active change)
 """
 import contextlib
 import io
@@ -734,7 +738,7 @@ def table_answer():
     fault of the table goes into `status` and `error`; it never fails --models."""
     table, fault = run_table()
     out = {"version": TABLE_VERSION, "status": "ok", "error": None, "active": {}, "rows": [], "left_out": [],
-           "labels": {}}
+           "labels": {}, "set_active": True}
     if fault is not None:
         error = " ".join(_sanitize_stderr_field(fault).split())
         return dict(out, status="invalid", error=error[:TABLE_ERROR_MAX])
@@ -3199,6 +3203,15 @@ def _run(argv=None):
     done = 0
     try:
         argv = sys.argv[1:] if argv is None else argv
+        if argv and argv[0] == "--active":
+            if len(argv) != 3 or any(arg.startswith("--") for arg in argv[1:]):
+                bad_input("--active needs a family and an account and takes no other argument")
+            try:
+                model_table.set_active(model_table.table_path(), argv[1], argv[2])
+            except model_table.TableError as exc:
+                bad_input(_sanitize_stderr_field(exc))
+            emit({"version": VERSION, "ok": True, "table": table_answer()})
+            return
         if len(argv) == 2 and argv[0] == SEND_HANDOFF_FLAG:
             send_handoff_child(argv[1])
         if "--coordinator-tokens" in argv:

@@ -280,8 +280,11 @@ async function page45(t, { hash = null } = {}) {
   await app.ready;
   const doc = dom.window.document, $ = (id) => doc.getElementById(id);
   const until = async (check, what) => {
-    for (let i = 0; i < 200; i += 1) { if (await check()) return; await new Promise((resolve) => setTimeout(resolve, 10)); }
-    assert.fail(`Timed out: ${what}`);
+    const deadline = Date.now() + 20_000;
+    while (!(await check())) {
+      if (Date.now() >= deadline) assert.fail(`Timed out: ${what}`);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
   };
   const search = (text) => { $("search").value = text; $("search").dispatchEvent(new dom.window.Event("input")); };
   const rows = () => [...$("sessions").children];

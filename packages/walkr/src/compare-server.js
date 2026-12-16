@@ -83,6 +83,16 @@ const ROW_COUNT = '<p id="rowCount" role="status"></p>';
 const MORE = '<button type="button" id="more" class="btn-ghost" hidden>';
 const SCRIPT_ELEMENT = /<script\b[^>]*>[\s\S]*?<\/script\s*>/gi;
 
+// Removing a script from the template can join two fragments into another script element.
+function withoutScripts(text) {
+  let previous;
+  do {
+    previous = text;
+    text = text.replace(SCRIPT_ELEMENT, "");
+  } while (text !== previous);
+  return text;
+}
+
 /**
  * The first view of the app page: the body of compare.html, with no script element, each marker filled and the first
  * PAGE_ROWS rows of the session list. The Svelte components of the app take over these nodes, so the largest paint
@@ -92,7 +102,7 @@ const SCRIPT_ELEMENT = /<script\b[^>]*>[\s\S]*?<\/script\s*>/gi;
 function firstView(html, list, guide, sections, readOnly) {
   const body = /<body\b[^>]*>([\s\S]*)<\/body>/i.exec(html)?.[1] ?? "";
   if (!list.length || body.split(SESSION_LIST).length !== 2) return "";
-  return fillMarkers(body.replace(SCRIPT_ELEMENT, ""), guide, sections)
+  return fillMarkers(withoutScripts(body), guide, sections)
     .replace(SESSION_LIST, () => `<ol id="sessions">${sessionRowsHtml(list.slice(0, PAGE_ROWS), null, { readOnly })}</ol>`)
     .replace(ROW_COUNT, () => ROW_COUNT.replace("></p>", `>${rowCountText(Math.min(list.length, PAGE_ROWS), list.length)}</p>`))
     .replace(MORE, () => list.length > PAGE_ROWS ? MORE.replace(" hidden", "") : MORE);

@@ -108,6 +108,7 @@ test("the app page draws at most 20 rows of the session list, with the count and
   const create = (n) => s.api("/_walkr/compare/api/sessions", { method: "POST", body: { actionId: `many-${n}`, workflow: "cfn-options", title: `Session ${n}`, brief: "One of many.", options } });
   const checkList = async (total, moreHidden) => {
     const page = JSDOM.fragment((await s.get(s.page)).text);
+    assert.deepEqual(Array.from(page.querySelectorAll(".walkr-root script"), (script) => script.textContent), [SCRIPT]);
     assert.equal(page.querySelectorAll("#sessions > li").length, 20);
     assert.match(page.querySelector("#rowCount").textContent, new RegExp(`^20 of ${total}\\b`));
     assert.equal(page.querySelector("#more").hidden, moreHidden);

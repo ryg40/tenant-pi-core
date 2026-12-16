@@ -1753,6 +1753,7 @@ class RoleSetTests(unittest.TestCase):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:
             f.write(table if isinstance(table, str) else json.dumps(table))
+        return path
 
     def run_main(self, argv, *patches):
         """role_set.main(argv) in this process with the state of the test and `patches`: (exit code, the JSON lines of
@@ -2099,6 +2100,26 @@ class RoleSetTests(unittest.TestCase):
             self.write_state({"t33": coordinator})
             code, lines, err = self.run_main(argv, patch)
             self.assertEqual((code, lines[-1]["done"], self.delivered()), (1, 0, []), lines)
+
+    def test_active_changes_only_active_and_returns_the_new_table(self):
+        table = self.example_table(active_codex="2")
+        path = self.write_table(json.dumps(table) + "\n")
+        proc = self.run_raw(["--active", "codex", "1"])
+        self.assertEqual((proc.returncode, self.calls()), (0, []), proc.stdout + proc.stderr)
+        table["active"]["codex"] = "1"
+        with open(path, "rb") as f:
+            saved = f.read()
+        self.assertEqual(json.loads(saved), table)
+        out = json.loads(proc.stdout)
+        self.assertEqual(out["table"]["active"], table["active"])
+        self.assertIs(out["table"]["set_active"], True)
+
+        self.assert_bad_input(self.run_raw(["--active", "codex", "9"]))
+        with open(path, "rb") as f:
+            self.assertEqual(f.read(), saved)
+        self.assertFalse(os.path.exists(self.pi_log))
+        listed = json.loads(self.run_raw(["--models"]).stdout)
+        self.assertEqual(out, {"version": 1, "ok": True, "table": listed["table"]})
 
     def test_models_gives_the_table_for_each_status_and_keeps_its_answer(self):
         self.write_listing([("github-copilot", "gpt-6-sol")])
