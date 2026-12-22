@@ -79,7 +79,7 @@ The script compares the installed Pi, Node and Python with `runtime` of the mani
 
 The script offers an upgrade of an existing named profile or a new alternate profile in `~/.pi/profiles/<name>`. It asks for shell setup and optional modules, then shows the proposed changes for approval. In a terminal, the optional modules and the runtime come on [one screen](#choose-on-one-screen). The inherited `PI_CODING_AGENT_DIR` is only a suggestion. Without a terminal, supply every choice through flags. Run `./install.sh --help` to see the flags.
 
-The module question and `--with` accept a list of module names. Separate the names with commas.
+The module question and `--with` accept a list of module names. Separate the names with commas. Spaces around a comma are allowed.
 
 - `all` includes `wiki`, `hermes`, `mcp-codemode`, `okknow`, `servr`, `heliumpublic`, `walkr` and `memory`. It also includes `computer-use` on Linux.
 - Select `computer-use-macos`, `memory-search`, `agent-mail`, `commandr` and `confluence` by name.
@@ -113,6 +113,7 @@ In zsh:
 - `memory-search` adds the package `<clone>/packages/memory-chain` to the profile: the Pi tool `memory_find` and its skill. It asks nothing and runs no npm command. See [memory-search](docs/guides/modules.md#memory-search).
 - `okknow` adds the package `<clone>/packages/okknow` to the profile, links the CLI to `~/.local/bin/okknow` and runs its setup wizard. Without a terminal, set `OKKNOW_ORIGIN` to the origin of your OpenKnowledge server. See [okknow](docs/guides/modules.md#okknow).
 - `servr` adds the package `<clone>/packages/servr` to the profile and links the two CLIs to `~/.local/bin/servr` and `~/.local/bin/artifactr`. It asks nothing, writes no configuration and starts no server. See [servr](docs/guides/modules.md#servr).
+  Without the key `appPages` in its configuration file, servr shows the classic pages; `servr status` names them and the reason. See [the app front end](packages/servr/README.md#the-app-front-end).
 - `heliumpublic` adds the package `<clone>/packages/heliumpublic` to the profile and links the CLI to `~/.local/bin/heliumpublic`. It asks nothing, writes no configuration and makes no SSH connection. See [heliumpublic](docs/guides/modules.md#heliumpublic).
 - `confluence` adds the package `<clone>/packages/confluence` to the profile and links the wrapper to `~/.local/bin/confluence-kit`. It asks nothing, installs no `confluence` command, writes no configuration and sends no request. `--with all` leaves it out. See [confluence](docs/guides/modules.md#confluence).
 - The AWS rows add the skills of the [Agent Toolkit for AWS](docs/guides/aws-agent-toolkit.md) from one clone at the pinned commit. With `aws-core`, they also add the server `aws-mcp`, unsigned by default. They need `git` and network access, and `aws-mcp` needs `uv`. The plugin rows need `aws-core`. On an upgrade, the AWS rows follow the selection. A row that the selection leaves out is turned off. The run removes only the parts of the kit: the skills entries that name the kit clone, and the parts that a kit record names. `--adopt-aws` makes an AWS entry of your own the kit's and moves it to the kit pin.

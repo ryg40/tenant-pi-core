@@ -96,6 +96,7 @@ The folders of an earlier kit version stay as they are. `servr migrate` copies t
 - `pid` is present only when the server runs. `store_host` is present only when the key `remote` is set.
 - `modules`, `pages.walkr` and `walkr` come from the `/healthz` answer when the server runs. When it is stopped, the CLI finds them with the same rule as the server. Without Walkr, `pages.walkr` and `walkr` are absent.
 - `modules` has `memory`, with `pages.memory` and `memory.state` (`running` or `stopped`), when the memory viewer can start. See [The Memory section](#the-memory-section).
+- `page_forms` has one entry for each section that can use the app: `form` is `app` or `classic`. A classic page has a `reason`: `no_app_pages`, `app_pages_invalid`, `restart` (the server started before the key named the section), `no_build` or `build_mismatch`. The text form prints one line `classic page:` for each reason. The object is absent when the running server does not tell its sections. `status` judges the build in the data folder of its own environment, which can differ from that of the running server. See [The app front end](#the-app-front-end).
 - `events` is present only when the server runs and has the event channel. It names the address of the channel and the file that holds its token, never the token. See [The event channel](#the-event-channel).
 - The CLI builds each URL of `pages` from the configured port. No value of the Walkr record (no token, no port of the live Walkr server) is in the output.
 
