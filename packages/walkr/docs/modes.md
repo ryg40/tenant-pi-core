@@ -40,8 +40,8 @@ walkr setup --global   # your user
 
 | Scope | Skills | Pi prompt aliases | Agent guidance |
 | --- | --- | --- | --- |
-| Project | `.claude/skills`, `.agents/skills` in the current directory | `.pi/prompts` | A short block in `AGENTS.md` |
-| Global | `~/.claude/skills`, `~/.codex/skills`, `~/.agents/skills` | None | None |
+| Project | `.agents/skills` in the current directory | `.pi/prompts` | A short block in `AGENTS.md` |
+| Global | `~/.codex/skills`, `~/.agents/skills` | None | None |
 
 `walkr setup --help` prints help without writing files, even with `--global`.
 
@@ -49,10 +49,10 @@ Setup writes the absolute path of your clone into each skill. Keep the clone in 
 
 ### Use the skills
 
-- Claude Code: `/walkr`, `/walkr-compare`, `/walkr-feedback`, `/walkr-wayfinder`, `/walkr-grill-me`.
-  `/walkr compare cfn options` and `/walkr simplify ticket` start the two [Compare workflows](compare.md#two-workflows). `/walkr-feedback` starts a [Feedback](feedback.md) session for a component preview, decision tree, or grill-me walkthrough.
 - Pi: the bare commands `/walkr`, `/walkr-compare`, `/walkr-feedback`, `/walkr-wayfinder` and `/walkr-grill-me` are prompt aliases from a project setup. `/skill:walkr` is the native Pi skill command.
 - Other agents read the installed skills by name.
+
+`/walkr compare cfn options` and `/walkr simplify ticket` start the two [Compare workflows](compare.md#two-workflows). `/walkr-feedback` starts a [Feedback](feedback.md) session for a component preview, decision tree, or grill-me walkthrough.
 
 Each Pi prompt alias tells the agent to read one installed skill file. It passes your text as request data.
 Request data gives no tool, chat or extension authority.

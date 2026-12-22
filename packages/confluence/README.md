@@ -7,7 +7,8 @@ The optional kit module `confluence`: one skill and one wrapper command for the 
 | `skills/confluence/SKILL.md` | The skill: the setup that the user does, the read commands, the write opt-in that the agent never sets and the rule to ask before each write and each delete. |
 | `skills/confluence/scripts/confluence-kit` | The wrapper (Python 3, standard library only). |
 
-The package is separate from `packages/tenantext`, because Pi loads every skill of a package entry: a separate package keeps the skill out of profiles that do not select `confluence`. `install.sh --with confluence` adds this package to the Pi profile, links the wrapper to `~/.local/bin/confluence-kit`, and when `~/.claude` exists links the skill to `~/.claude/skills/confluence`. The install asks nothing, writes no config file and makes no network request. See `docs/guides/modules.md#confluence` of the kit.
+The package is separate from `packages/tenantext`, because Pi loads every skill of a package entry: a separate package keeps the skill out of profiles that do not select `confluence`. `install.sh --with confluence` adds this package to the Pi profile and links the wrapper to `~/.local/bin/confluence-kit`.
+The install asks nothing, writes no config file and makes no network request. See `docs/guides/modules.md#confluence` of the kit.
 
 ## Upstream
 
@@ -19,7 +20,8 @@ Install it yourself:
 npm install -g confluence-cli@2.31.6
 ```
 
-The npm package is also a Pi package and a Claude Code plugin with its own skill and extension. This module does not use them.
+The npm package is also a Pi package with its own skill and extension.
+This module does not use them.
 
 ## The wrapper
 

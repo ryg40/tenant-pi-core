@@ -142,42 +142,6 @@ Runtime signatures in the server log: `Dimension mismatch` (config), `Dense vect
 | Recall empty and the index never grows after switching the embedding model | Dimension mismatch — every vector write is dropped | startup `EmbeddingRebuildRequiredError`, or log `Dense vector dimension mismatch` while it still runs | Original model, or a fresh workspace |
 | Installer: `Unsupported OS` | Windows | — | Manual install per the host's docs page |
 
-## Claude Code
-
-The doctor is `hosts/claude-code/ov-memory-doctor.mjs`; `scripts/ov-memory-doctor.mjs` hands over to it. If the report says "this script is not running from the registered install", rerun it from the path it prints — Claude Code executes hooks from that copy.
-
-| Path | What |
-|---|---|
-| `~/.claude/plugins/installed_plugins.json` | Install registry: `plugins["openviking-memory@openviking"][0].installPath/version/lastUpdated`. |
-| `~/.claude/plugins/known_marketplaces.json` | Marketplace `openviking` → `source` (`directory` path, `github`, or `url` of the TOS manifest), `installLocation`, `autoUpdate`. |
-| `~/.claude/plugins/cache/openviking/openviking-memory/<version>/` | The copy Claude Code actually runs. Keyed by `.claude-plugin/plugin.json` version. |
-| `~/.claude/settings.json` | `enabledPlugins`, `statusLine`, optional `env`, legacy `hooks`. |
-| `~/.openviking/marketplaces/openviking-claude/` | Directory marketplace older installers generated; a re-run of the installer moves the registration to the TOS URL marketplace. |
-| `~/.openviking/memory-plugin-marketplace/` | Unpacked plugin bundle from the release; the marketplace only before Claude Code 2.1.224, and cannot self-update. |
-| `~/.openviking/state/` | `last-recall.json`, `last-capture.json`, `last-session-event.json`, `daily-stats.json`, `server-probe.json`, `host-cli-probe.json`, `context-face.json`, `recall-digest.json`, `ws-identity-<hash>.json`. Written by Claude Code only. |
-| `~/.openviking/last_inject.md` | Full text of the last SessionStart injection. |
-
-| Doctor finding | Meaning | Action |
-|---|---|---|
-| `plugin disabled — every hook exits immediately` | No parseable config, `OPENVIKING_MEMORY_ENABLED=0`, or `claude_code.enabled: false` in ov.conf | Fix the reason it names. Fresh machine: create `~/.openviking/ovcli.conf` with `url` + `api_key` (`chmod 600`). |
-| `not registered in installed_plugins.json` / `claude plugin list does not show …` | Plugin never installed, or installed under an old id | Re-run the installer with `--harness claude`. |
-| `plugin is disabled in ~/.claude/settings.json` | Installed but `enabledPlugins` is false/missing | `claude plugin enable openviking-memory@openviking`, restart Claude Code. |
-| `marketplace 'openviking' … missing directory` / registered as a file | The checkout/archive moved, or a file-type marketplace (fails `marketplace update` with EISDIR) | `claude plugin marketplace remove openviking`, then re-run the installer. |
-| `no skills/ directory in this plugin copy` / registered version behind the repo | Stale version-keyed cache; `claude plugin update` is a no-op when the version string did not change | `claude plugin marketplace update openviking && claude plugin uninstall openviking-memory@openviking && claude plugin install openviking-memory@openviking`. |
-| `legacy openviking hooks … settings.json` / extra plugin ids / user-scope MCP `openviking` | Pre-2.0 install residue; every hook fires twice, MCP server registered twice | Remove the openviking entries from `.hooks` in `~/.claude/settings.json` (back it up), `claude plugin uninstall <stale id>`, `claude mcp remove openviking -s user`. |
-| `last auto-recall … reason=offline/bypass/disabled/short_query` | The hook ran and chose not to inject | `offline` → connection; `bypass` → `OPENVIKING_BYPASS_SESSION*`; `short_query` → prompt shorter than `minQueryLength`; only `no_results`/`filtered_out` mean the search ran. A 401 on the search call also reads as `no_results`. |
-| `turns_failed > 0` / `capture payload(s) waiting` | Writes rejected (401/403/404 are dropped, not queued) or server was down (queued, replayed at next SessionStart) | Fix credentials/connection; `OPENVIKING_WRITE_PATH_ASYNC=0` makes the error visible on stderr. |
-| `recall is pinned to the legacy /search/recall endpoint` | One 4xx mentioning "mode" pins recall for 6h | `rm ~/.openviking/state/context-face.json`. |
-
-- `OPENVIKING_DEBUG=1` must reach Claude Code's own process — a shell export does not, the `env` block in `~/.claude/settings.json` does. That block is also the place for `PATH`, `NODE_USE_ENV_PROXY` and `NODE_EXTRA_CA_CERTS`. A `subagent-stop transcript_read ENOENT` line in `cc-hooks.log` is harmless noise.
-- MCP wiring: `claude mcp list` (slow, 30–60s) must show `plugin:openviking-memory:openviking: node <installPath>/servers/mcp-proxy.mjs - ✔ Connected`; `claude mcp get 'plugin:openviking-memory:openviking'` needs the full quoted name. `/mcp` inside a session reconnects the proxy.
-- A capture: take `ov_session_id` from `~/.openviking/state/last-capture.json`. `last-capture.json` also holds `turns_captured`, `turns_queued` (retryable), `turns_failed` (dropped), `pending_tokens`, `commit_count`; `last-recall.json` holds `reason` (`ok`, `no_results`, `filtered_out`, `short_query`, `offline`, `bypass`, `disabled`, `bad_stdin`), `count`, `latency_ms`.
-- Statusline: `OV ✓` = `/health` 200 within 1s (says nothing about auth); `OV ⚠ slow` = probe timed out; `OV ✗ offline` = refused/DNS/TLS/non-2xx; `OV ⚡ bypass` = bypass matched; `✗ N dropped` = `turns_failed`. Segments disappear after 30 minutes of inactivity — a bare `OV ✓` means idle, not broken. A blank statusline: `statusLine.command` path gone, `OPENVIKING_STATUSLINE=off`, or the plugin disabled.
-- Hook budgets in `hooks/hooks.json`: SessionStart 120s, UserPromptSubmit 60s, Stop and SubagentStop 45s, PreCompact and SessionEnd 30s, SubagentStart 10s, PreToolUse and PostToolUse 5s. A slow prompt by ~10–30s is the local compressor spawning `claude -p` (`OPENVIKING_RECALL_COMPRESS=off` or `server`).
-- Updates: GitHub installs → `claude plugin marketplace update openviking && claude plugin update openviking-memory@openviking`; TOS installs on Claude Code 2.1.224+ auto-update in the background, or on demand with `claude plugin update openviking-memory@openviking`; older TOS, archive and dev-checkout installs → re-run the installer.
-- `hosts/claude-code/setup.mjs` needs a TTY; on a fresh machine write `ovcli.conf` directly or re-run the installer. Never pipe `claude plugin list` into `grep -q`; capture the output first (early exit under `pipefail` reads as "not installed").
-- `OPENVIKING_MEMORY_ENABLED=0` disables the hooks but not the MCP tools; `OPENVIKING_MCP_URL` has no effect on this plugin.
-
 ## Codex
 
 The doctor is `hosts/codex/ov-memory-doctor.mjs`; `scripts/ov-memory-doctor.mjs` hands over to it. Codex runs hooks from the plugin cache, so run the doctor from the copy this skill sits in. If the report says `cached plugin X differs from this copy`, rerun from `~/.codex/plugins/cache/openviking/openviking-memory/<newest version>/`.
