@@ -232,6 +232,22 @@ A coordinator that the owner starts by hand takes over the tasks of an ended coo
 3. Run `python3 $S/init.py`. Its output shows `"role": "coordinator"`. With another role, a coordinator of the space is still live: end it and run `init.py` again.
 4. Collect (`herdr_collect`, or `watch.py --collect` and its `--ack` line) until no ready reply remains. Done: no task of the old coordinator is in the blocked group with the cause "not the owner".
 
+### B2. Duty book
+
+A duty is one open point of the coordinator: what is open, the next step, and the proof that closes it. The duties of a space are in its task ledger file, so they need a terminal of the Herdr app.
+
+At each task start, give the next step after the result: `then` of `herdr_spawn` or `herdr_watch_start` in Pi.
+The task and its duty go into the ledger in one write. Give the same `duty` name to the tasks of one round, for example three reviewers: they get one row. Collect shows the next step beside the finished reply. The duty stays open after the collect.
+
+```bash
+python3 $S/duty.py list                                   # the open rows; with a name, the whole row
+python3 $S/duty.py add --kind decision --text '<text>'    # also: limit, question, wait, lesson, word, step
+python3 $S/duty.py then <name> '<new next step>'
+python3 $S/duty.py close <name> --proof commit:<sha> --repo <path>   # or result:<path>, word:<name>, row:<name>
+```
+
+Close a duty when its next step is done, not when its task is collected. Without a proof that exists, the close is refused. `row:<name>` names another open row that replaces this one. `duty.py --help` has the rest.
+
 ## Rules from observed failures
 
 | Do not | Do | Why |

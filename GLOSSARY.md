@@ -49,6 +49,12 @@ _Avoid_: Desktop module
 The screen, input and browser tools of the computer-use modules in Pi.
 The Herdr read roles start without them.
 
+**Duty**:
+One open point of a coordinator: what is open, the next step, and the proof that closes it.
+The duties of a Herdr space are its duty book, a part of the task ledger file of that space.
+A task is the work of one pane; its duty stays open after the task is collected.
+_Avoid_: Todo, reminder
+
 **servr**:
 The local web server of the optional module `servr`: one web app on `127.0.0.1` with the pages Artifactr, Walkr, Memory and Travelr.
 See [servr](docs/guides/modules.md#servr).

@@ -188,6 +188,7 @@ A successful completion does not make routing status fully known.
 
 `/codex-accounts limits` publishes the same parsed quota snapshot used by footer consumers.
 The default Pi profile also saves completed collections to `~/.cache/claude-pi-footer/codex-usage.json` when it uses the default cache directory.
+The default Pi profile is the first of `tenant-pi`, `tenant-pi-full` and `main` that exists in `~/.pi/profiles`.
 Other Pi profiles do not write that file.
 The writers lock the cache folder only to record a poll start, a reading or a removal.
 The cache keeps the latest pending start for each provider. A confirmed logout can block a late reply even before the first reading.
