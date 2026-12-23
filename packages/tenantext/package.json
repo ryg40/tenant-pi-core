@@ -50,8 +50,6 @@
   },
   "files": [
     "extensions",
-    "owner-popup",
-    "claude-code",
     "shared",
     "src",
     "skills",
