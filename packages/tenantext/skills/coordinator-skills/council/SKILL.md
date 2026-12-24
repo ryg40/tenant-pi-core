@@ -51,7 +51,8 @@ Write one task file for each subject and round, the same for each member. Put it
 
 Start one `reviewer` pane for each member, all in one turn, in the trusted folder that holds the session folder. Give each a timeout of 3600 seconds for a release review.
 
-- In Pi, make one `herdr_spawn` call for each member, with the `label` `council <subject> r<n> <member>`.
+- In Pi, make one `herdr_spawn` call for each member, with the `label` `council <subject> r<n> <member>`, `reviews` (the full commit hash or range of the task file) and `round` `<n>`.
+- The wait for a result file ends when the file has content, not when the turn ends: a member that ends without a file shows only at the timeout. When a member is much later than the others, read its pane with `last-reply.py` of the herdr skill.
 
 The launch prompt of each member is short: it names the task file, the member id, its result file, its scratch folder and the copy. For example: `Read <session>/r1/task.md and do it. Member id: opus. Result file: <session>/r1/results/opus.md. Scratch folder: <session>/r1/scratch/opus/. Copy: <session>/r1/copy.`
 

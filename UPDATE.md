@@ -62,6 +62,8 @@ Run `git diff --name-only ORIG_HEAD HEAD` to see what changed in the pull. Refre
 
 When an update block names a package folder on the line `npm ci --ignore-scripts needed in:`, run `npm ci --ignore-scripts` in that folder. Return to the kit root after each run.
 
+2026-12-24: Plain language by ISO 24495-1:2023 replaces Simplified English in the rule block. Running sessions keep the old block: run `/reload` in Pi. Then run `/tenantext-doctor`. The row `rules-pi` says whether the block is current and on.
+
 Warning: An upgrade turns off omitted kit AWS rows in this Pi profile. `--with all` omits AWS, `computer-use-macos`, `agent-mail`, `commandr`, `confluence` and `memory-search`.
 
 For the rows below, run `./install.sh --upgrade <name>` from the kit root for each affected profile. Select your shell and all the modules you use in one run. For example, for `main` with only Walkr and agent mail, run `./install.sh --upgrade main --with walkr,agent-mail`.
