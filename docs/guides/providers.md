@@ -1,20 +1,21 @@
 # Provider guide: GitHub Copilot, Google AI Ultra, Codex, llama-swap and vLLM
 
-This guide adds providers to one Pi profile of the kit. Use each part that you need. No part needs a LiteLLM gateway: Pi connects to the provider directly.
+This guide adds model providers to one Pi profile of the kit. Pi connects to each provider directly, with no LiteLLM gateway. Choose your provider in the table, do its steps, then [verify it](#verify).
 
 | Provider | What it is | How Pi reaches it |
 | --- | --- | --- |
-| GitHub Copilot | The models of a GitHub Copilot plan, from several model makers. | A provider that Pi includes (`github-copilot`). You log in inside Pi. |
-| Google AI Ultra | The Gemini models of a Google AI Ultra plan. | A provider that Pi includes (`google-ai-ultra`). You log in inside Pi. |
-| Codex | The hosted Codex models of a ChatGPT plan. | A provider that Pi includes (`openai-codex`). You log in inside Pi. |
-| llama-swap | A local proxy that starts and stops model servers. It serves an OpenAI-compatible API. | A provider that you register in `models.json` of the profile. |
-| vLLM | A local or LAN inference server. It serves an OpenAI-compatible API. | A provider that you register in `models.json` of the profile. |
+| [GitHub Copilot](#github-copilot) | The models of a GitHub Copilot plan, from several model makers. | A provider that Pi includes (`github-copilot`). You log in inside Pi. |
+| [Google AI Ultra](#google-ai-ultra) | The Gemini models of a Google AI Ultra plan. | A provider that Pi includes (`google-ai-ultra`). You log in inside Pi. |
+| [Codex](#codex) | The hosted Codex models of a ChatGPT plan. | A provider that Pi includes (`openai-codex`). You log in inside Pi. |
+| [llama-swap](#llama-swap) | A local proxy that starts and stops model servers. It serves an OpenAI-compatible API. | A provider that you register in `models.json` of the profile. |
+| [vLLM](#vllm) | A local or LAN inference server. It serves an OpenAI-compatible API. | A provider that you register in `models.json` of the profile. |
 
 The kit runs none of these steps and writes no credential. `install.sh` writes a `models.json` with no provider. You do each step by hand, or an agent does it after you say yes.
 
 ## Words in this guide
 
 - `<target>`: the profile directory of `PI_CODING_AGENT_DIR`. The examples use `"$HOME/.pi/profiles/main"`.
+- `"$HOME/.local/bin/main"` in a command: the launcher of `main`. For another profile, use its launcher `~/.local/bin/<name>`. Plain `pi` starts the default profile, and a kit launcher overrides `PI_CODING_AGENT_DIR`. For a profile of `--shell none`, use the command of [start without a launcher](../../INSTALL.md#start-without-a-launcher) in place of the launcher path.
 - `<pin>`: `runtime.piVersion` in `config/manifest.json`.
 - Model alias: the name that the server uses for one model in its API. It is the `id` value in `GET /v1/models`.
 
@@ -26,20 +27,11 @@ The kit runs none of these steps and writes no credential. `install.sh` writes a
 4. Keep the real endpoint, the real model alias and the variable name in `<target>`. Do not put them into the clone. The examples here are synthetic.
 5. Ask the user for each endpoint and each model. Use no default endpoint and no default model.
 
-## Where the facts come from
-
-The kit pin is `<pin>` (`runtime.piVersion` in `config/manifest.json`). Read the Pi documentation of your installed version when a fact matters.
-
-- GitHub Copilot, Google AI Ultra and the login of Codex: read from the documentation and the source of Pi 1.11.0, the pin of this release. The Copilot model list comes from `pi --list-models` on Pi 1.11.0 in an empty profile directory with a placeholder in `COPILOT_GITHUB_TOKEN`. No login and no model request ran.
-- The local providers: read from the documentation and the source of Pi 1.0.4, and checked with `pi --list-models` on Pi 1.0.4 in an empty profile directory with no network and no provider key. These facts were not read again on the pin.
-
-Not tested: a real Copilot login, the replies of its models and the reading of its quota meter, a Google AI Ultra login, a Codex login, a model reply of any provider of this guide, and each server behaviour.
-
 ## GitHub Copilot
 
 ### What Pi includes
 
-Pi 1.11.0 includes the provider `github-copilot`. It gives the models of your Copilot plan: models of Anthropic (Claude), Google (Gemini), OpenAI (GPT), xAI (Grok), Moonshot AI (Kimi) and Microsoft (MAI). It also works with GitHub Enterprise. Pi reads the token of the login from `<target>/auth.json`, or from the variable `COPILOT_GITHUB_TOKEN` when you set it.
+Pi 1.12.0 includes the provider `github-copilot`. It gives the models of your Copilot plan: models of Anthropic (Claude), Google (Gemini), OpenAI (GPT), xAI (Grok), Moonshot AI (Kimi) and Microsoft (MAI). It also works with GitHub Enterprise. Pi reads the token of the login from `<target>/auth.json`, or from the variable `COPILOT_GITHUB_TOKEN` when you set it.
 
 The quota meter of the kit is on in a new profile. From the login on, it reads the token and sends it to GitHub, read-only. See [the quota meter of the kit](#the-quota-meter-of-the-kit) before you log in.
 
@@ -64,12 +56,12 @@ Print mode cannot log in. Log in one time in an interactive session. `/logout` r
 Ask the user which model they want. Read the list from Pi after the login, because Pi shows a model only when its provider has a credential:
 
 ```sh
-env -u PI_CODING_AGENT_SESSION_DIR PI_CODING_AGENT_DIR="$HOME/.pi/profiles/main" pi --list-models github-copilot
+"$HOME/.local/bin/main" --list-models github-copilot
 ```
 
 Inside Pi, `/model` shows the same list, with the tag `[github-copilot]`. Press `Ctrl+S` on a model to save it as the default of the profile. For one command, add `--model 'github-copilot/<model>'` to the start line.
 
-Observed in the catalog of Pi 1.11.0 for `github-copilot`: `claude-opus-5.5`, `claude-sonnet-5.5`, `claude-haiku-5.5`, `claude-fable-5.2`, `gemini-helium`, `gemini-4-neon`, `gemini-4-carbon`, `gemini-4-hydrogen`, `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-luna`, `gpt-5.3-codex`, `grok-4.7`, `kimi-k3.1-pro` and `mai-code-2`, with older versions of some of them. After the login, the list follows what your plan includes. Not tested: which of these models a plan gives.
+Observed in the catalog of Pi 1.12.0 for `github-copilot`: `claude-opus-5.6`, `claude-sonnet-5.6`, `claude-haiku-5.5`, `claude-fable-5.2`, `gemini-helium`, `gemini-4-neon`, `gemini-4-carbon`, `gemini-4-hydrogen`, `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-luna`, `gpt-5.3-codex`, `grok-4.7`, `kimi-k3.1-pro` and `mai-code-2`, with older versions of some of them. After the login, the list follows what your plan includes. Not tested: which of these models a plan gives.
 
 Do not register a Copilot model in `models.json`. Pi has the model metadata.
 
@@ -119,21 +111,35 @@ A key that is not in the list of step 1 refuses the whole set before anything st
 
 ## Google AI Ultra
 
-Pi 1.11.0 includes the provider `google-ai-ultra` for the Gemini models of a Google AI Ultra plan.
+Pi 1.12.0 includes the provider `google-ai-ultra` for the Gemini models of a Google AI Ultra plan.
+
+Warning: requests on the plan follow the terms of Google for unpaid services. Google can log and review prompts, code context, tool calls and replies, and use them to improve and develop its products and models. Google says not to send confidential or regulated company code on this plan. Use a paid Gemini API key for that.
+
+What Google says about the plan in other apps ([page of Google](https://aistudio.google.com/docs/google-ai-plan-in-other-apps), read on 28 December 2026):
+
+- Pi is one of the apps that Google names. This is a fixed 30-day pilot through January 9, 2027. Google can change the apps, models, quotas, eligible plans and the length of the pilot.
+- You need a personal Google account (`@gmail.com`) that pays for the plan itself. Shared family members, Google AI Pro and Plus, Google Workspace and Education accounts, and Google AI Ultra for Business cannot use it.
+- Pi and the other named apps share one monthly allowance. It does not count against your limits in the Gemini app and other Google apps.
+- When the allowance is used up, or after the pilot, connect a Gemini API key to continue in Pi. The plan keeps working in the apps of Google.
+- Use the plan only in the named apps. Use in another app, an unofficial plugin or a proxy can end your access to this feature for good.
+
+A fork of Pi, or another app built on its packages, needs its own Google client: the client in Pi is approved for Pi only (README of Pi 1.12.0, "Forks and the Google AI Ultra plan sign-in").
 
 1. Run `/login google-ai-ultra` inside Pi, or `/login`, **Sign in with an account**, **Google AI Ultra plan**.
 2. In the browser, continue with the Google account that has the plan, and allow the access.
 3. Pi shows "Google AI Ultra plan connected". Select a model with `/model`.
 
-The models of Pi 1.11.0: `gemini-helium` (the default of Pi for this provider), `gemini-4-neon`, `gemini-4-carbon`, `gemini-4-hydrogen` and `gemini-3.5-flash-lite`. The five models share one monthly allowance of the plan. When it is used up, Pi stops and shows the message of Google. Google ends the login after 7 days; then run `/login` again. Requests on the plan follow the terms of Google for unpaid services: Google can log and review prompts and replies.
+The models of Pi 1.12.0: `gemini-helium` (the default of Pi for this provider), `gemini-4-neon`, `gemini-4-carbon`, `gemini-4-hydrogen` and `gemini-3.5-flash-lite`. The five models share one monthly allowance of the plan. When it is used up, Pi stops and shows the message of Google. Google ends the login after 7 days; then run `/login` again.
 
 The `google-ultra-usage` component of the kit shows the rest of the monthly allowance in the footer and with `/usage`. See [Google AI Ultra usage](../../packages/tenantext/docs/google-ultra-usage.md). The role set key `google/neon` of the herdr skill uses this provider with `gemini-4-neon`.
+
+The component is on by default. After the login, it sends the access token of the plan to the usage endpoint of Google, read-only. Google lets the named apps show the usage, but does not say whether a display like this one counts as an unofficial plugin. To turn it off, set `"enabled": false` in `<profile>/google-ultra-usage/settings.json` and run `/reload`.
 
 ## Codex
 
 ### What Pi includes
 
-Pi 1.11.0 has two providers for a ChatGPT plan:
+Pi 1.12.0 has two providers for a ChatGPT plan:
 
 | Provider name in Pi | Method in `/login` | Note |
 | --- | --- | --- |
@@ -161,12 +167,12 @@ Print mode cannot log in. Log in one time in an interactive session.
 Ask the user which model they want. Read the list from Pi after the login, because Pi shows a model only when its provider has a credential:
 
 ```sh
-env -u PI_CODING_AGENT_SESSION_DIR PI_CODING_AGENT_DIR="$HOME/.pi/profiles/main" pi --list-models openai-codex
+"$HOME/.local/bin/main" --list-models openai-codex
 ```
 
 Inside Pi, `/model` shows the same list. Press `Ctrl+S` on a model to save it as the default of the profile.
 
-Observed in the catalog of Pi 1.11.0 for `openai-codex`: `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-sol`, `gpt-6-luna`, `gpt-6-astra`, `gpt-5.6-sol`, `gpt-5.6-terra` and `gpt-5.6-luna`. Pi can replace this catalog with a newer one. Not verified: which of these models your plan gives.
+Observed in the catalog of Pi 1.12.0 for `openai-codex`: `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-sol`, `gpt-6-luna`, `gpt-6-astra`, `gpt-5.6-sol`, `gpt-5.6-terra` and `gpt-5.6-luna`. Pi can replace this catalog with a newer one. Not verified: which of these models your plan gives.
 
 Do not register a Codex model in `models.json`. Pi has the model metadata.
 
@@ -211,13 +217,13 @@ Pi adds `/chat/completions` to `baseUrl`. So `baseUrl` is the address up to and 
 - Do not add `/v1` when a reverse proxy in front of the server already removes or changes the prefix. Use the prefix that the proxy serves.
 - Do not put `/chat/completions` into `baseUrl`.
 
-Prove the base path before you write it. This request must return the model list:
+Prove the base path before you write it. This request must return the model list. Replace the address with yours:
 
 ```sh
 curl -fsS http://127.0.0.1:8080/v1/models
 ```
 
-Replace the address with yours. When the server needs a key, add the header from a variable, and do not type the key into the command:
+When the server needs a key, add the header from a variable, and do not type the key into the command:
 
 ```sh
 curl -fsS -H "Authorization: Bearer $LLAMA_SWAP_API_KEY" http://127.0.0.1:8080/v1/models
@@ -361,22 +367,22 @@ Ask before each step. The first step sends no model request. The second step sen
 1. The model is visible. Run this in the shell that has the key variable, when a key is in use:
 
    ```sh
-   env -u PI_CODING_AGENT_SESSION_DIR PI_CODING_AGENT_DIR="$HOME/.pi/profiles/main" pi --list-models local-chat
+   "$HOME/.local/bin/main" --list-models local-chat
    ```
 
    Passed: one line with your provider name and your model alias, for example `llama-swap  local-chat`. Read the `context` and `max-out` columns: they show the metadata that Pi uses. `No models matching` means that the file did not load, the alias is different, or the key variable is not set. A text that starts with `Warning: errors loading models.json` names the wrong field.
 
-2. The model replies. Send this fixed prompt and name the model:
+2. The model replies. A model reply of Copilot counts against the premium requests of the plan. Send this fixed prompt and name the model:
 
    ```sh
-   env -u PI_CODING_AGENT_SESSION_DIR PI_CODING_AGENT_DIR="$HOME/.pi/profiles/main" pi --no-approve --model 'llama-swap/local-chat' -p 'What is 17 plus 26? Reply with the number only.'; echo "exit status: $?"
+   "$HOME/.local/bin/main" --no-approve --model 'llama-swap/local-chat' -p 'What is 17 plus 26? Reply with the number only.'; echo "exit status: $?"
    ```
 
    Passed: exit status 0, and the reply holds `43`. Record "Model replied" and "Reply matched".
 
-3. The other providers are still there. Run `pi --list-models` with the same two assignments in front and no search word. Each provider that had a credential before is still in the list.
+3. The other providers are still there. Run the command of step 1 again without the search word `local-chat`. Each provider that had a credential before is still in the list.
 
-For a provider that you log in to, run step 1 after the login with its provider name as the search word (`github-copilot`, `google-ai-ultra` or `openai-codex`), and step 2 with `--model '<provider>/<model>'`. A model reply of Copilot counts against the premium requests of the plan.
+For a provider that you log in to, run step 1 after the login with its provider name as the search word (`github-copilot`, `google-ai-ultra` or `openai-codex`), and step 2 with `--model '<provider>/<model>'`.
 
 Record each step in your notes as passed, failed or not run, with the provider name and the model alias. Never record the key or the address of a private server in a file inside the clone. A step that did not run is "not run": write that the provider is unverified, never that it works.
 
@@ -393,6 +399,15 @@ Record each step in your notes as passed, failed or not run, with the provider n
 | `Copilot ✗ error` in the footer | The profile has a Copilot provider, but GitHub refused each token of the meter. | Run `/copilot-usage` for the source and `/tenantext-doctor` for the setup. |
 
 Not verified: the exact error text of each server.
+
+## Where the facts come from
+
+The kit pin is `<pin>` (`runtime.piVersion` in `config/manifest.json`). Read the Pi documentation of your installed version when a fact matters.
+
+- GitHub Copilot, Google AI Ultra and the login of Codex: read from the documentation and the source of Pi 1.12.0, the pin of this release. The Copilot model list comes from `pi --list-models` on Pi 1.12.0 in an empty profile directory with a placeholder in `COPILOT_GITHUB_TOKEN`. No login and no model request ran.
+- The local providers: read from the documentation and the source of Pi 1.0.4, and checked with `pi --list-models` on Pi 1.0.4 in an empty profile directory with no network and no provider key. These facts were not read again on the pin.
+
+Not tested: a real Copilot login, the replies of its models and the reading of its quota meter, a Google AI Ultra login, a Codex login, a model reply of any provider of this guide, and each server behaviour.
 
 ## Related guides
 

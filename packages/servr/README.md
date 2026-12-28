@@ -301,7 +301,7 @@ An earlier kit version had other names for the server, its CLI and its folders. 
 
 ## A remote store over SSH
 
-Use a remote store when the agents run on one computer and you view the pages on another, for example in Sheprd on your desktop computer, which you reach over SSH. On the computer of the agents, run `artifactr setup --remote HOST`. HOST is an SSH destination: a host alias of your SSH configuration, a host name, or `user@host`, of letters, digits, `.`, `_` and `-`. `artifactr setup --local` removes the key `remote`. The global option `--here`, for example `artifactr --here list`, uses the store of this computer for one call.
+Use a remote store when the agents run on one computer and you view the pages on another, for example your desktop computer, which you reach over SSH. On the computer of the agents, run `artifactr setup --remote HOST`. HOST is an SSH destination: a host alias of your SSH configuration, a host name, or `user@host`, of letters, digits, `.`, `_` and `-`. `artifactr setup --local` removes the key `remote`. The global option `--here`, for example `artifactr --here list`, uses the store of this computer for one call.
 
 With the key, `upload`, `thumb`, `list`, `archive`, `restore`, `delete` and `open` run `artifactr --here <command>` on HOST with one `ssh` call each, and give its output and exit code. `ssh` runs with `BatchMode=yes`, so it asks for no password: HOST needs a key login that works without a prompt. HOST needs the commands `artifactr` and `servr` on its `PATH` or in `~/.local/bin`. The other commands work on this computer. `doctor` also prints `remote: HOST` and checks that `servr --json status` on HOST answers. Then it reads the browser of HOST from `artifactr doctor` there.
 
@@ -624,9 +624,11 @@ The proxy side, for Caddy, as a change of the route of the site above:
 
 ## Sheprd
 
-`sheprd config set artifacts.url http://127.0.0.1:6790/` puts an Artifacts button in the activity bar of Sheprd (the key and the label are names of Sheprd). Give the port of your setup; through a port forward, the local port can differ from 6790.
+The kit no longer tests Sheprd, but `artifactr open` still calls it. No setting turns this call on or off.
 
-`artifactr open` prints a URL. When `HERDR_ENV=1` and a Sheprd command is found, it also runs `sheprd browser open <url>`. It looks for the Sheprd command in this order: `sheprd` on `PATH`, `~/.local/bin/sheprd`, and the old path `~/.local/state/herdr/gpui/bin/herdr-gpui` of an old install.
+For an old setup, `sheprd config set artifacts.url http://127.0.0.1:6790/` puts an Artifacts button in the activity bar of Sheprd (the key and the label are names of Sheprd). Give the port of your setup; through a port forward, the local port can differ from 6790.
+
+`artifactr open` prints a URL. For a store on this computer, when `HERDR_ENV=1` and a Sheprd command is found, it also runs `sheprd browser open <url>`. It looks for the Sheprd command in this order: `sheprd` on `PATH`, `~/.local/bin/sheprd`, and the old path `~/.local/state/herdr/gpui/bin/herdr-gpui` of an old install.
 
 ## Exit codes
 

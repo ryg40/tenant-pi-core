@@ -25,4 +25,5 @@ If Pi supplies no public key, the meter uses a hash of the profile path instead.
 The doctor checks for a login without contacting Google.
 A footer reads the file only at that path: a symbolic link or a file that is not regular gives no reading.
 
+The meter is on by default. Google does not say whether a display like this one counts as an unofficial plugin, which can end the access to the plan in other apps.
 To disable the meter, set `"enabled": false` in `<profile>/google-ultra-usage/settings.json` and run `/reload`.

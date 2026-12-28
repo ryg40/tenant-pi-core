@@ -64,13 +64,15 @@ The meter tries each active credential in the order of the table. HTTP 401 or 40
 | An active credential, but the request fails or the response has no known window (`mode: auto`), with an earlier good reading | The row stays with the last good reading and no error chip. The snapshot state is `unknown`. This lasts until a window of that reading resets, or until the reading is 24 hours old |
 | The same failure with no earlier good reading, or after that limit | Nothing. `/anthropic-usage` shows the fixed error text |
 | A failed request with `mode: on`, or no active credential with `mode: on` | `Claude ✗ error` |
+| An account store slot that is not live, with an expired token and a fresh reading | The normal row of that reading, with no mark |
+| An account store slot that is not live, with an expired token and no fresh reading | The last reading with the dim mark `login expired`, up to one day, also with `mode: on`. With no reading, `Claude2 login expired`. Never `✗ error`. See [Claude accounts](claude-accounts.md#meters) for the rule |
 | A window at 25% or less / 10% or less | Amber `⚠` / red `✗` chip with its reset time |
 
 The plan comes from `subscriptionType` through the allow-list. It shows in `/anthropic-usage`, in the doctor line and in `/ops-footer report`. The footer row does not show the plan. The Pi login has no plan field, so that source reports no plan.
 
 ## Refresh
 
-The footer asks for a refresh on its health poll. The meter answers at most once per `pollSeconds` (default 300). When the provider of the active model is `anthropic`, a settled turn refreshes after 60 seconds.
+The footer asks for a refresh on its health poll. The meter answers at most once per `pollSeconds` (default 3600). When the provider of the active model is `anthropic`, a settled turn refreshes after 60 seconds.
 
 A meter that uses the Pi login reads and writes no shared reading file. `/tenantext-doctor` asks the endpoint directly.
 
@@ -91,14 +93,14 @@ Events: the extension publishes `tenantext:anthropic:status`. It listens for `te
 Optional file: `~/.pi/agent/anthropic-usage/settings.json` (or under `PI_CODING_AGENT_DIR`).
 
 ```json
-{ "mode": "auto", "sources": ["pi"], "pollSeconds": 300 }
+{ "mode": "auto", "sources": ["pi"], "pollSeconds": 3600 }
 ```
 
 | Key | Values |
 | --- | --- |
 | `mode` | `auto` (default), `on` (also show an error chip), `off`. `TENANTEXT_ANTHROPIC_USAGE` overrides it |
 | `sources` | The source ids to use. Unknown ids are ignored |
-| `pollSeconds` | 60 to 3600 |
+| `pollSeconds` | 60 to 3600 (default 3600) |
 
 ## Privacy
 

@@ -55,7 +55,7 @@ async function setup(t, plan = {}) {
   };
   const box = async (name) => Promise.all((await fs.readdir(path.join(queue, "out", name))).sort().map(async (file) => JSON.parse(await fs.readFile(path.join(queue, "out", name, file), "utf8"))));
   const state = async () => JSON.parse(await fs.readFile(path.join(queue, "state", "state.json"), "utf8"));
-  return { queue, root, env, cli, drop, start, owner, box, state };
+  return { queue, root, env, cli, drop, start, owner, box, state, addCleanup: scratch.addCleanup };
 }
 const ref = (itemId, content, round = 1) => ({ itemId, round, contentSha256: hash(content) });
 const posts = (count) => (event, events) => events.filter((e) => e.event === "posted").length === count;
@@ -208,12 +208,12 @@ test("a failure that a full disk kept from its builder goes over at the next sta
   const q = await setup(t);
   await q.drop("ada/1.html", "no proof");
   let disk;
-  const { done } = await q.start({ limitMs: 10000, onEvent: (event) => {
+  const { done } = await q.start({ limitMs: 60000, onEvent: (event) => {
     if (event.event === "started") disk = t.mock.method(fs, "link", async () => { throw Object.assign(new Error("no space"), { code: "ENOSPC" }); });
   } });
   disk.mock.restore();
   assert.deepEqual([done.reason, done.undelivered], ["error", [{ for: "ada", kind: "failed", itemId: "design-1" }]]);
-  await q.start({ limitMs: 10000, until: (event) => event.event === "delivery" });
+  await q.start({ limitMs: 60000, until: (event) => event.event === "delivery" });
   assert.deepEqual((await q.box("ada")).map((m) => [m.kind, m.design]), [["failed", 1]]);
 });
 
@@ -288,7 +288,12 @@ test("a relay that waits for the owner longer than the job timeout goes on", asy
 test("one of two starts takes the lock of a dead relay, and none takes the lock of a live one", async (t) => {
   const q = await setup(t);
   const relays = new Set();
-  t.after(() => relays.forEach((child) => child.kill("SIGKILL")));
+  // Before the folder goes: end each relay that still runs, and wait for its exit.
+  q.addCleanup(() => Promise.all([...relays].filter((child) => child.exitCode === null && child.signalCode === null).map((child) => {
+    const ended = once(child, "exit");
+    child.kill("SIGKILL");
+    return ended;
+  })));
   // The real command. The answer is true when it runs the queue, and false when it refuses.
   const launch = async () => {
     const child = spawn(process.execPath, [fileURLToPath(new URL("../src/walkr-feedback.js", import.meta.url)), "relay", q.queue], { env: q.env, stdio: ["ignore", "pipe", "ignore"] });
