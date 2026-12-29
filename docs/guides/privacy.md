@@ -296,6 +296,10 @@ Writes: `export run` writes six files to `export/` in the state folder of Comman
 
 `commandr done` and `commandr digest add` add your text to `deliverables.jsonl` and `digest.jsonl` in the state folder (mode `0600`), and the next export copies all of these lines. They have no time limit. Put no secret into them. A program that you let read the export folder sees all of this.
 
+#### Coordinators before a handoff
+
+In a terminal of herdr-core, `handoff.py` of the `herdr` skill writes the label `skill.before` on the new coordinator terminal: it holds the session IDs and the paths of the session files of up to 20 earlier coordinators, and each program that can use `hc` on this computer can read it. No request is sent.
+
 #### Goal of the owner
 
 Reads and sends: the text of a `/goal` is in one file per space or session, `~/.local/state/commandr/goals/` (or under `XDG_STATE_HOME`). `space-<space>.json` is the goal of a coordinator space: the text, its state and times, the session and the terminal of its holder. The Pi module `goal` and `handoff.py` of the `herdr` skill read it. It goes into the prompts of the holder, and thus to its model provider.

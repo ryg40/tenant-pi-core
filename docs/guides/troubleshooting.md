@@ -133,7 +133,7 @@ To go without the module, run `~/.local/bin/<name> remove npm:@zosmaai/pi-llm-wi
 
 ### `spawn.py` stops at a startup question
 
-`spawn.py` of the herdr skill exits with code 4, and the new pane stays open. The agent in the pane waits on a question, for example folder trust. Read the question on the screen of the pane, show it to the user, and wait for the decision. Do not close the pane. See [the exits of `spawn.py`](../../packages/tenantext/skills/herdr/SPAWN.md#coordinator-handoff) for the command that reads the screen.
+`spawn.py` of the herdr skill exits with code 4, and the new pane stays open. The agent in the pane waits on a question, for example a login. Read the question on the screen of the pane, show it to the user, and wait for the decision. Do not close the pane. See [the exits of `spawn.py`](../../packages/tenantext/skills/herdr/SPAWN.md#coordinator-handoff) for the command that reads the screen.
 
 ## Kit checks
 
