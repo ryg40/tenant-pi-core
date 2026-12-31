@@ -10,10 +10,10 @@ export const formatPercent = (value: number | undefined): string => value === un
 const fit = (text: string, width: number): string => truncateToWidth(text, width, "");
 
 /** Standalone widget: the shared segmented bar plus one status row. The footer replaces this widget when it owns the footer. */
-export function renderMeter(s: Snapshot, settings: Settings, width: number, options: { color?: boolean; labels?: string[][]; nextMove?: NextMove } = {}): string[] {
+export function renderMeter(s: Snapshot, settings: Settings, width: number, options: { color?: boolean; labels?: string[][]; nextMove?: NextMove; handoff?: number } = {}): string[] {
   width = Number.isFinite(width) ? Math.max(0, Math.floor(width)) : 0;
   if (width === 0) return [];
-  const state = contextState(s, settings);
+  const state = contextState(s, settings, options.nextMove, options.handoff);
   const warning = state.systemWarning ? " SYS!" : "";
   const percent = formatPercent(s.percent);
   const stage = s.stage === "UNKNOWN" ? "UNK" : s.stage;

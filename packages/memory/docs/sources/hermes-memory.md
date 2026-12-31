@@ -1,92 +1,59 @@
-# hermes-memory
+# Hermes as a source
 
-## One item
+A Hermes source shows the memory that `pi-hermes-memory` keeps for Pi in [the memory viewer](../../README.md). One entry is one row of its database, or one entry of a memory file. The viewer reads the files on this computer and sends nothing.
 
-One item is a row from the `memories` table or an entry from a Markdown memory file.
-A line containing the section sign (`U+00A7`) separates file entries.
-The app keeps store rows and active entries separate because they describe different views of memory.
+## The entry in the settings file
 
-The reader shows native text and metadata, including the row number for a store item.
-An active or project entry also shows each matching row number when its text equals a store row's text.
-The comparison excludes the file entry's date comment and surrounding whitespace.
-It does not remove duplicate entries or merge their metadata.
+Do the steps of [Add a source](../add-a-source.md#add-a-source). Replace the folders with those of your Pi profile. For the profile `main`, they are as in this example:
 
-## Folders
+```json
+{
+  "sources": [
+    {
+      "id": "hermes",
+      "type": "hermes",
+      "mode": "live",
+      "path": "/home/me/.pi/profiles/main/pi-hermes-memory",
+      "projectsPath": "/home/me/.pi/profiles/main/projects-memory"
+    }
+  ]
+}
+```
 
-| Folder | Contents |
+| Field | Meaning |
 | --- | --- |
-| `store/<target>` | Rows from `sessions.db`, grouped by the native target |
-| `active/memory` | Entries from `MEMORY.md` |
-| `active/user` | Entries from `USER.md` |
-| `active/failure` | Entries from `failures.md` |
-| `projects/<project>` | Entries from `<project>/MEMORY.md` under the configured `projectsPath` |
+| `path` | The Hermes folder, with `sessions.db`, `MEMORY.md`, `USER.md` and `failures.md`. The folder must exist. Each file can be missing |
+| `projectsPath` | Optional: the folder with one folder for each project. When you name it, your user must be able to read it |
+| `refreshSeconds` | How long the index stays. Default: 60 |
 
-The configured `path` is the hermes root.
-The existing `projectsPath` option is optional.
-If configured, the projects directory must be readable.
-Hidden project directories and symbolic-link project directories stay out.
-Missing individual memory files and a missing store are allowed.
-An unreadable or corrupt store fails the load instead of silently hiding rows.
+[The common fields](../add-a-source.md#the-settings-file) are `id`, `type`, `mode`, `name` and `description`. Each profile has its own Hermes folder, so add one entry for each profile.
 
-## Dates
+## What you see
 
-A file entry can end with `<!-- created=2026-07-01, last=2026-10-30 -->`.
-The displayed date uses `last`, then `created`, then the file modification time.
-For a store row, it uses `last_referenced`, then `created`.
-The date label identifies the chosen field.
-Store metadata retains the available dates, category, project, failure details and hit counts.
+| Folder of the page | Entries |
+| --- | --- |
+| `store/<target>` | The rows of the table `memories` in `sessions.db`, by the kind that Hermes gives them |
+| `active/memory`, `active/user`, `active/failure` | The entries of `MEMORY.md`, `USER.md` and `failures.md`. A line with only `§` stands between two entries |
+| `projects/<project>` | The entries of `<project>/MEMORY.md` below `projectsPath`. Hidden folders and symbolic links stay out |
 
-## Refresh
+- The same memory can stand in the database and in a file, and the viewer shows both. An entry of a file names each row with the same text.
+- A row shows its number, dates, category, project, failure details and hits.
+- The date of a row is the last use, else the day of its creation. An entry of a file can end with `<!-- created=2026-07-01, last=2026-10-30 -->`: the date is `last`, else `created`, else the time of the file. The page names which one it is.
+- The number of a file entry is its place in the file. A new entry above it changes the number, and a saved link then opens another entry.
 
-The hub calls `warm()` at startup.
-The first request waits if that initial load has not finished.
-Later requests use the cached index while one background reload runs.
-The next request starts a reload when the refresh interval expires.
-The existing `refreshSeconds` option defaults to 60 seconds.
-There is no periodic timer or file watcher.
+## How it reads the database
 
-A reload checks file access, modification times, sizes and identities.
-It reads only new or changed Markdown files and removes entries for missing files.
-File reads use at most 16 active operations.
-The store reloads when its database, write-ahead log (WAL), or shared-memory index changes.
-An unchanged store keeps its parsed rows.
-Row matches update after each successful reload, even when the active file has not changed.
+The viewer opens `sessions.db` for reading only, and reads the table `memories` and its description. It never reads the tables `sessions` and `messages`, which hold your conversations.
 
-The scan skips Markdown files only for `EACCES`, `EPERM`, `ENOENT`, a path outside the root, or a path that is not a file.
-This includes refused files below project directories.
-A successful partial load stays `ok` and removes skipped entries from the index.
-Its detail includes nonzero skip counts, never skipped names or paths.
-Readable store rows count as data, even when every Markdown file is skipped.
+- SQLite can still make or change its helper files `sessions.db-wal` and `sessions.db-shm`.
+- When SQLite cannot use these files, the viewer reads the database without them. The newest rows are then missing until Hermes writes them into the database itself.
+- The number and the length of the rows have no limit. A large database can stop the page for a moment.
 
-A missing mount, an unreadable configured root, or no Markdown documents or store rows after a skip fails the reload.
-Any failed reload keeps the previous index and reports an error.
-Store failures, transient read errors and parser errors also fail the reload.
-The adapter's `status()` reports the error without exposing paths or content.
-After any failed load, including the initial load, another request can retry only when the refresh interval expires.
+## When it fails
 
-## SQLite access
+[The messages of all sources](../add-a-source.md#when-a-source-shows-an-error) say what to do. For Hermes also:
 
-Mount the hermes root and projects directory read-only.
-The app opens SQLite with `readOnly: true` and closes each connection after reading.
-It reads schema metadata and the `memories` table only.
-It never reads the `sessions` or `messages` tables.
+- **"The source directory is not available."** The folder in `path` does not exist.
+- **"The read failed."** Your user cannot read `projectsPath` or the database, or the database is damaged. The viewer then reports the error for the whole source, in place of a list with missing rows.
 
-Existing readable WAL sidecars can expose rows that have not reached the main database file.
-If SQLite cannot access the WAL index, the app retries with `mode=ro` and `immutable=1`.
-That fallback sees only the checkpointed database, not pending WAL rows.
-A corrupt database remains an error; it does not trigger this fallback.
-A read-only SQLite connection is not a replacement for a read-only mount.
-SQLite can otherwise create or update WAL sidecars.
-
-## Limits
-
-- The scan includes at most 25,000 active and project Markdown files.
-- The app reads files up to 2 MiB (2,097,152 bytes).
-- An oversized file shows a size notice instead of entries.
-- Store rows have no count or text-size cap. SQLite reads them synchronously.
-- Each browse page contains at most 200 items.
-- The cache stays in process memory. The app writes nothing to the memory source.
-
-File entry identifiers use their position within the file, so an insertion can change later identifiers.
-The cache can miss an in-place edit that preserves the file identity, size and modification time.
-A large store read can briefly block the Node event loop even though requests do not await the background reload.
+[How the viewer reads local files](../add-a-source.md#sources-of-local-files) has the other limits, and says why an entry can be missing.

@@ -305,7 +305,7 @@ if sys.argv[1:2] == ['install'] and (failure := int(os.environ.get('FAKE_FAIL', 
         self.assertTrue(rc.read_bytes().startswith(b'# own content\r\n# OWN=kept\r\n'))
         self.assertTrue(list(self.home.glob('.bashrc.backup-*')))
         command = 'shopt -s expand_aliases\n. "$HOME/.bashrc"\ndemo "two words" "a\'b" "$(printf literal)"\n'
-        result = subprocess.run(['bash', '--noprofile', '--norc', '-c', command],
+        result = subprocess.run(['bash', '--noprofile', '--norc', '-c', command], cwd=self.base,
                                 env=self.env | {'PI_CODING_AGENT_SESSION_DIR': '/not/shared', 'PATH': '/usr/bin:/bin'},
                                 capture_output=True, text=True)
         self.success(result)
@@ -503,7 +503,7 @@ if sys.argv[1:2] == ['install'] and (failure := int(os.environ.get('FAKE_FAIL', 
                                                  '--profile', str(self.profile), '--shell', 'bash', '--json'], env=self.env)
             self.assertEqual({'keep'}, {i['plan'] for i in json.loads(inventory)['items'] if i['group'] == 'shell'})
             command = f'shopt -s expand_aliases\n. "$HOME/.bashrc"\ndemo {stage}\n'
-            subprocess.run(['bash', '--norc', '-c', command], env=self.env, check=True, capture_output=True)
+            subprocess.run(['bash', '--norc', '-c', command], cwd=self.base, env=self.env, check=True, capture_output=True)
             call = json.loads((self.profile / 'calls.jsonl').read_text().splitlines()[-1])
             self.assertEqual([stage], call['args'])
         with rc.open('a') as stream:
@@ -575,7 +575,6 @@ if sys.argv[1:2] == ['install'] and (failure := int(os.environ.get('FAKE_FAIL', 
 
     def test_launcher_loads_the_herdr_chat_extension_only_in_its_terminal(self):
         self.success(self.install())
-        launcher = self.home / '.local/bin/demo'
         extension = self.home / '.config/herdr-app/mods/chat-pane/pi-session.js'
         extension.parent.mkdir(parents=True)
         extension.touch()
@@ -585,25 +584,72 @@ if sys.argv[1:2] == ['install'] and (failure := int(os.environ.get('FAKE_FAIL', 
         custom.symlink_to(extension)
         terminal = {'HC_TERMINAL_ID': 'test-terminal'}
         prompt = ['two words']
-        added = ['--extension', str(extension), *prompt]
+        loaded = ['--extension', str(extension), *prompt]
         cases = [
-            (terminal, prompt, added),
-            (terminal, added, added),
-            (terminal, ['-e', str(custom), *prompt], ['-e', str(custom), *prompt]),
-            (terminal, ['--', *added], ['--extension', str(extension), '--', *added]),
-            (terminal | {'HERDR_APP_HOME': str(app_home)}, prompt, ['--extension', str(custom), *prompt]),
-            (terminal | {'HERDR_APP_HOME': str(self.base / 'missing')}, prompt, prompt),
-            ({}, prompt, prompt),
-            ({'HC_TERMINAL_ID': ''}, prompt, prompt),
+            (terminal, prompt, [extension]),
+            (terminal, loaded, []),
+            (terminal, ['-e', str(custom), *prompt], []),
+            (terminal, ['--', *loaded], [extension]),
+            (terminal | {'HERDR_APP_HOME': str(app_home)}, prompt, [custom]),
+            (terminal | {'HERDR_APP_HOME': str(self.base / 'missing')}, prompt, []),
+            ({}, prompt, []),
+            ({'HC_TERMINAL_ID': ''}, prompt, []),
         ]
-        for args in (['--help'], ['--version'], ['--list-models', 'sample'], ['install', 'sample']):
-            cases.append((terminal, args, args))
+        for args in (['--help'], ['--version'], ['--list-models', 'sample'], ['install', 'sample'],
+                     ['--agent-dir', 'folder', 'auth', 'login']):
+            cases.append((terminal, args, []))
+        self.check_launches(cases)
+
+    def check_launches(self, cases):
         calls = self.profile / 'calls.jsonl'
-        for env, args, expected in cases:
+        for env, args, extensions in cases:  # The extensions that the launcher adds in front of the arguments.
             with self.subTest(env=env, args=args):
-                subprocess.run([str(launcher), *args], cwd=self.base, env=self.env | env,
+                subprocess.run([str(self.home / '.local/bin/demo'), *args], cwd=self.base, env=self.env | env,
                                capture_output=True, check=True, timeout=20)
-                self.assertEqual(expected, json.loads(calls.read_text().splitlines()[-1])['args'])
+                passed = json.loads(calls.read_text().splitlines()[-1])['args']
+                added = passed[:len(passed) - len(args)]
+                self.assertEqual(args, passed[len(added):])
+                self.assertEqual(2 * len(extensions), len(added))
+                self.assertLessEqual(set(added[::2]), {'--extension', '-e'})
+                self.assertEqual([str(path) for path in extensions], added[1::2])
+
+    def test_launcher_loads_the_chat_extension_of_pi_roam_with_and_without_the_herdr_app(self):
+        self.success(self.install())
+        # Pi Roam keeps the file as a link to its newest copy.
+        copy = self.home / '.local/share/tenant.hc-start/extension-1/pi-chat.ts'
+        copy.parent.mkdir(parents=True)
+        copy.touch()
+        roam = self.home / '.local/share/tenant.hc-start/pi-chat.ts'
+        roam.symlink_to('extension-1/pi-chat.ts')
+        data_home = self.base / "custom data ' home"
+        custom = data_home / 'tenant.hc-start/pi-chat.ts'
+        custom.parent.mkdir(parents=True)
+        custom.touch()
+        terminal = {'HC_TERMINAL_ID': 'test-terminal'}
+        prompt = ['two words']
+        self.check_launches([
+            (terminal, prompt, [roam]),
+            (terminal, ['-e', str(copy), *prompt], []),
+            (terminal | {'XDG_DATA_HOME': str(data_home)}, prompt, [custom]),
+            (terminal | {'XDG_DATA_HOME': str(self.base / 'missing')}, prompt, []),
+            # The launcher runs in self.base, so each relative path here holds a file of the working folder.
+            (terminal | {'XDG_DATA_HOME': data_home.name}, prompt, [roam]),
+            (terminal | {'HOME': self.home.name}, prompt, []),
+            (terminal | {'HOME': self.home.name, 'XDG_DATA_HOME': data_home.name}, prompt, []),
+            (terminal | {'HOME': self.home.name, 'XDG_DATA_HOME': str(data_home)}, prompt, [custom]),
+            (terminal | {'XDG_DATA_HOME': ''}, prompt, [roam]),
+            (terminal, ['--version'], []),
+            ({}, prompt, []),
+        ])
+        app = self.home / '.config/herdr-app/mods/chat-pane/pi-session.js'
+        app.parent.mkdir(parents=True)
+        app.touch()
+        self.check_launches([
+            (terminal, prompt, [app, roam]),
+            (terminal, ['-e', str(app), *prompt], [roam]),
+            (terminal, ['-e', str(app), '-e', str(roam), *prompt], []),
+            ({}, prompt, []),
+        ])
 
     def test_launcher_help_prints_the_kit_part_and_then_the_help_of_the_runtime(self):
         self.success(self.install())
@@ -680,7 +726,7 @@ if sys.argv[1:2] == ['install'] and (failure := int(os.environ.get('FAKE_FAIL', 
                 self.assertIn(str(rc), result.stdout)
                 self.assertFalse((self.home / '.bashrc').exists())
                 if shutil.which('zsh'):
-                    result = subprocess.run(['zsh', '-f', '-c', '. "$ZDOTDIR/.zshrc"\neval \'demo "zsh words"\''],
+                    result = subprocess.run(['zsh', '-f', '-c', '. "$ZDOTDIR/.zshrc"\neval \'demo "zsh words"\''], cwd=self.base,
                                             env=self.env | env, capture_output=True, text=True)
                     self.success(result)
 
@@ -816,6 +862,7 @@ if sys.argv[1:2] == ['install'] and (failure := int(os.environ.get('FAKE_FAIL', 
         helper = cli.resolve()
         self.assertEqual(core.resolve() / 'packages/tenantext/skills/herdr/scripts/role_set.py', helper)
         self.assertEqual(helper.with_name('place.py'), (self.home / '.local/bin/herdr-place').resolve())
+        self.assertEqual(helper.with_name('model_place.py'), (self.home / '.local/bin/model-place').resolve())
         # The CLI link changed, not the shared skill link.
         self.assertEqual(full.resolve() / 'packages/tenantext/skills/herdr', installed.resolve())
         payload = json.dumps({'version': 1, 'space': 'sp-demo', 'roles': {'worker': {'model': 'claude/opus'}}})

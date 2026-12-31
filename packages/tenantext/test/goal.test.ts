@@ -8,6 +8,7 @@ import test, { type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import endTurnDialog from "../extensions/end-turn-dialog/index.ts";
+import { HANDOFF_LIMIT_EVENT } from "../src/settings.ts";
 import goalExtension, { goalDir, type Goal } from "../extensions/goal/index.ts";
 import { decide, detailed } from "./end-turn-dialog-fixture.ts";
 
@@ -69,9 +70,11 @@ function session(id: string, extensions: Array<(pi: ExtensionAPI) => void> = [go
     registerCommand: (name: string, options: { handler: (args: string, ctx: object) => Promise<void> }) => commands.set(name, options),
     sendMessage: (message: Entry, options?: { triggerTurn?: boolean }) => { sent.push({ message, options }); branch.push({ ...message, type: "custom_message" }); },
     getActiveTools: () => ["ask_user_question"],
+    events: { emit: (name: string, value: unknown) => { if (name === HANDOFF_LIMIT_EVENT) state.limit = value; } },
   } as unknown as ExtensionAPI;
+  /** `limit`: the last handoff limit that the context bar got. */
+  const state = { text: "Step one is done.", pending: false, idle: true, tokens: null as number | null, limit: undefined as unknown };
   for (const extension of extensions) extension(pi);
-  const state = { text: "Step one is done.", pending: false, idle: true, tokens: null as number | null };
   const notes: string[] = [];
   const widgets = new Map<string, unknown>();
   const ctx = {
@@ -897,6 +900,7 @@ test("the handoff row changes to due at the count that gives the order, and no t
     const good = () => wanted ? wanted.test(s.handoff() ?? "") : s.handoff() === undefined;
     for (const stop = Date.now() + 10_000; (!good() || process.getActiveResourcesInfo().includes("ProcessWrap")) && Date.now() < stop;) await sleep(20);
     assert.ok(good(), `${tokens}: ${s.handoff()}`);
+    assert.equal(s.state.limit, wanted ? 300_000 : undefined, "the context bar gets the limit of the row");
     return order;
   };
   const limit = () => writeFileSync(file, JSON.stringify({ coordinator_tokens: 300_000 }));

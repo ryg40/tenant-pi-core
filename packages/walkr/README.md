@@ -3,19 +3,21 @@
 Walkr has two modes: Compare and Feedback.
 
 - **Compare** shows 2 to 4 prepared options of one change in your browser, side by side (4 in a 2 x 2 grid). The options are versions of a code change or of a short text.
-- **Feedback** renders smaller chunks of work — a single component preview, a series of decisions in a tree layout, or a grill-me session where Option 1 starts with a rich explanation and small HTML concept overview and clicking Expand populates Options 2 and 3 on demand via a fast runner worker. Follow-up rounds render in the same session below earlier rounds so the session list keeps one row per thread.
+- **Feedback** shows smaller pieces of work: one component preview, a tree of decisions, or a grill-me session.
+  In a grill-me session, Option 1 starts with a full explanation and a small HTML overview. When you click **Expand**, a worker agent fills Options 2 and 3.
+  A next round shows in the same session below the earlier rounds, so the session list keeps one row for each thread.
 
-You pick or comment, and submit or ask for another round. Everything runs on your computer. Walkr needs no account, cloud service or database.
+You pick or comment, and submit or ask for another round. By default, Walkr runs on your computer only. Walkr needs no account, cloud service or database.
 
-The earlier modes are retired since 2026-11-23: Core (the page editor), Double, Coinflip, Trainer and the shared GUI. The release tag `portable/20261122-548259a` is the last release with their code. See the [changelog](CHANGELOG.md).
+The earlier modes are retired since 2026-11-23: Core (the page editor), Double, Coinflip, Trainer, the shared GUI and hosted mode. The release tag `portable/20261122-548259a` is the last release with their code. See the [changelog](CHANGELOG.md).
 
 ## Install
 
 You need Node.js 20.19.0 or newer and Git. The package has no runtime dependency.
-The optional app page needs one build with Node.js 24: `walkr build`. Its page chrome (top bar, filters, theme picker, session list, session header, alert and option tabs) is Svelte components; the option stage, Pickr, A2UI decision panel and Feedback board stay plain JavaScript. See [The app page](docs/compare.md#the-app-page-optional).
+The optional app page needs one build with Node.js 24: `walkr build`. See [The app page](docs/server.md#turn-the-app-page-on-or-off).
 
 Walkr is the package `packages/walkr` of the tenant-pi kit. `install.sh --with walkr` of the kit installs it for a Pi profile.
-To install Walkr by itself, with its command links:
+To install Walkr by itself, clone the kit with the command in the `README.md` at its top. Then run, with the folder of your clone:
 
 ```sh
 cd <kit clone>/packages/walkr && ./install.sh
@@ -39,8 +41,8 @@ You seldom type these commands yourself. The agent skills tell the agent to run 
 | Part | Where |
 | --- | --- |
 | The Compare page, request format, commands and HTTP interface | [Compare](docs/compare.md) |
-| The Feedback mode: component previews, decision trees, grill-me with lazy Expand, and runner worker contract | [Feedback](docs/feedback.md) |
-| Several builders and one review: the Splice layout and `walkr-feedback relay`, which posts finished designs from a folder and returns the feedback in files | [The renderer queue](docs/feedback.md#the-renderer-queue) |
+| The Feedback mode: component previews, decision trees, grill-me sessions and the contract of the worker agent | [Feedback](docs/feedback.md) |
+| One review for the designs of several builders: the Splice layout and the command `walkr-feedback relay` | [The renderer queue](docs/splice.md#the-renderer-queue) |
 | The commands and the skills, and what setup writes | [Commands and skills](docs/modes.md) |
 | A read-only page for the sessions of several computers | [Mirror](mirror/README.md) |
 | The words | [Glossary](GLOSSARY.md) |

@@ -4,12 +4,14 @@ import { apiHost, type CopilotCredential } from "./detect.ts";
 export interface CopilotWindow {
 	label: "premium" | "chat" | "compl";
 	remainingPercent: number;
+	/** Below 0 when more than the entitlement is used. */
 	remaining?: number;
 	entitlement?: number;
 	overagePermitted?: boolean;
 	resetsAt?: string;
 }
-export interface CopilotUsage { plan?: string; windows: CopilotWindow[]; resetsAt?: string }
+/** `unlimited`: GitHub sent buckets, and each one says `unlimited: true`. An empty `windows` alone does not mean that. */
+export interface CopilotUsage { plan?: string; windows: CopilotWindow[]; unlimited: boolean; resetsAt?: string }
 export type CopilotUsageResult =
 	| { success: true; usage: CopilotUsage }
 	| { success: false; error: string; auth: boolean };
@@ -48,10 +50,11 @@ export function parseCopilotUsage(value: unknown): CopilotUsage {
 	if (snapshots) {
 		for (const key of ["premium_interactions", "chat", "completions"]) {
 			const q = record(snapshots[key]);
-			if (!q || q.unlimited === true || q.has_quota === false) continue;
+			// `has_quota: false` also means that the allowance is used up, so only the entitlement tells whether there is a quota.
+			if (!q || q.unlimited === true) continue;
 			const entitlement = finite(q.entitlement), remaining = finite(q.quota_remaining) ?? finite(q.remaining);
 			const percent = finite(q.percent_remaining) ?? (entitlement && remaining !== undefined ? remaining / entitlement * 100 : undefined);
-			if (percent === undefined || !entitlement) continue;
+			if (percent === undefined || !entitlement || entitlement < 0) continue;
 			windows.push({ label: LABELS[key], remainingPercent: clamp(percent), remaining, entitlement,
 				overagePermitted: typeof q.overage_permitted === "boolean" ? q.overage_permitted : undefined, resetsAt: resetDate(q.reset_date) ?? resetsAt });
 		}
@@ -64,7 +67,9 @@ export function parseCopilotUsage(value: unknown): CopilotUsage {
 			windows.push({ label: LABELS[key], remainingPercent: clamp(remaining / entitlement * 100), remaining, entitlement, resetsAt });
 		}
 	}
-	return { plan, windows, resetsAt };
+	const buckets = Object.values(snapshots ?? {});
+	const unlimited = !limited && buckets.length > 0 && buckets.every(b => record(b)?.unlimited === true);
+	return { plan, windows, unlimited, resetsAt };
 }
 
 export async function fetchCopilotUsage(credential: CopilotCredential, signal?: AbortSignal, fetcher: typeof fetch = fetch): Promise<CopilotUsageResult> {

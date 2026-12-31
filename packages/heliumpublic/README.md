@@ -1,74 +1,95 @@
 # heliumpublic
 
-The optional kit module `heliumpublic`: one skill and one CLI to drive a configured remote Helium browser seat over SSH. A seat is a remote computer with the browser of the user, reached over SSH, that the user provides.
+This optional kit module lets an agent use a remote Helium browser over SSH. The remote computer with your browser is the seat, and you provide it. The module has one skill and one command, `heliumpublic`.
 
-| Path | What |
-| --- | --- |
-| `skills/heliumpublic/SKILL.md` | The skill: when to use the seat instead of a plain fetch, the tab rule, the read-mostly rule, login walls and CAPTCHAs, and the two CLI forms. |
-| `skills/heliumpublic/scripts/heliumpublic` | The CLI (Python 3.11 or later, standard library only). |
+Warning: what the browser of the seat shows, also on a page where you are signed in, goes into the conversation, and so to the model provider.
 
-The package is separate from `packages/tenantext`, because Pi loads every skill of a package entry: a separate package keeps the skill out of profiles that do not select `heliumpublic`. `install.sh --with heliumpublic` adds this package to the Pi profile and links the CLI to `~/.local/bin/heliumpublic`.
-The install writes no config file, stores no key and makes no SSH connection. See `docs/guides/modules.md#heliumpublic` of the kit.
+## Set it up
+
+You need Python 3.11 or later and `ssh` here. In the seat, you need Helium with an open CDP port (the Chrome DevTools Protocol) and `agent-browser`, and Pi for the screen tasks.
+
+1. Get the SSH key of the seat, and a known-hosts file that holds the host key of the seat. The command accepts no other host key, and it cannot ask for a password.
+2. Write `~/.config/heliumpublic/config.json`. These values are examples. Replace each one with the value of your seat:
+
+   ```json
+   {
+     "host": "127.0.0.1",
+     "port": 2222,
+     "user": "seat",
+     "keyFile": "~/.ssh/seat_ed25519",
+     "knownHostsFile": "~/.config/heliumpublic/known_hosts",
+     "cdpPort": 9222,
+     "piLauncher": "/home/seat/.local/bin/main"
+   }
+   ```
+
+   `127.0.0.1` is this computer, unless a port forward leads to the seat. The file holds no secret, only the path of the key.
+3. Do [Add heliumpublic](../../docs/guides/heliumpublic.md#add-heliumpublic) for your profile. The install makes no SSH connection and does not write the config file.
+4. Test the connection. The command lists the tabs of the seat:
+
+   ```sh
+   heliumpublic tab list
+   ```
+
+When the command refuses to start, its message names what is missing, and [the exit code](#exit-codes) says which kind of fault it is.
 
 ## Forms
 
-1. Browser control (`agent-browser` over CDP, the Chrome DevTools Protocol):
+**Browser control** runs `agent-browser` in the seat and returns its output and its exit code. Use `--` before the arguments when the first one could be read as `screen-task`:
 
-   ```sh
-   heliumpublic <agent-browser arguments>
-   heliumpublic -- <agent-browser arguments>
-   ```
+```sh
+heliumpublic <agent-browser arguments>
+heliumpublic -- <agent-browser arguments>
+```
 
-   Runs `agent-browser --cdp <cdpPort> --idle-timeout 2h <arguments>` in the seat over one SSH call, prints its output and returns its exit code. The session daemon exits after 2 h with no command and only detaches from the seat browser: Helium and its tabs stay, and the next command starts a new daemon. agent-browser 0.37.0 has no default idle exit for a `--cdp` browser. A caller `--idle-timeout` comes later on the line and wins. Every caller argument is shell-quoted with `shlex.quote` so the remote shell never interprets caller input as shell syntax.
+The command in the seat is `agent-browser --cdp <cdpPort> --idle-timeout 2h <arguments>`. After 2 hours without a command, its helper process ends. Helium and its tabs stay, and the next command starts a new one. Your own `--idle-timeout` wins.
 
-   For `heliumpublic screenshot [options] [selector] [local-path]`, the CLI captures into a temporary file inside a temporary seat directory created with `mktemp -d`, streams the image back in the same SSH call, removes only that temporary file and directory in the seat, writes the file only to `<local-path>` (or to a generated filename in the current directory when omitted), and prints the local path on stdout (or on stderr with `--json`, leaving seat JSON unchanged on stdout). With one positional argument, it is treated as `<local-path>` only when it contains `/` or ends with `.png`, `.jpg`, `.jpeg` or `.webp`; otherwise it is passed as `<selector>`. The destination never comes from seat output.
+**A screenshot** comes back to this computer.
 
-   Warning: A screenshot replaces an existing file at the output path.
+Warning: a screenshot replaces an existing file at the output path.
 
-2. Seat screen task (Pi in the seat):
+```sh
+heliumpublic screenshot [options] [selector] [local-path]
+```
 
-   ```sh
-   heliumpublic screen-task "<prompt>"
-   ```
+- The file goes only to `local-path`, or to a new name in the current folder when you leave it out. The command prints the path, with `--json` on standard error.
+- One argument alone is the path only when it contains `/` or ends with `.png`, `.jpg`, `.jpeg` or `.webp`. Else it is the selector.
+- The folder must exist. The command refuses a symbolic link, and an image of more than 64 MiB. It removes its temporary file in the seat.
 
-   Runs `<piLauncher> -p "<prompt>"` in the seat over one SSH call, waits and prints the reply. The hyphenated spelling `screen-task` avoids collision with single-word `agent-browser` subcommands; `--` passes any literal arguments to Form 1.
+**A screen task** gives a prompt to the Pi of the seat, waits, and prints the reply. It runs `<piLauncher> -p "<prompt>"`, so the prompt also goes to the model provider of that Pi:
+
+```sh
+heliumpublic screen-task "<prompt>"
+```
 
 ## Configuration
 
-The CLI holds no host address, port, username, key path or launcher path. It reads `~/.config/heliumpublic/config.json` (`$XDG_CONFIG_HOME/heliumpublic/config.json` when `XDG_CONFIG_HOME` is absolute, or `$HELIUMPUBLIC_CONFIG` when set to an absolute path). The file holds connection metadata only (no secrets).
+The file is `~/.config/heliumpublic/config.json`, or `$XDG_CONFIG_HOME/heliumpublic/config.json`, or the file in `HELIUMPUBLIC_CONFIG`. The two variables count only with an absolute path. The command refuses a relative path in `HELIUMPUBLIC_CONFIG`, and an unknown key in the file. A variable that is not empty wins over its key:
 
-Example configuration with placeholder values only (replace every value with your own seat details; `127.0.0.1` reaches the local computer unless a port forward points to the seat):
-
-```json
-{
-  "host": "127.0.0.1",
-  "port": 2222,
-  "user": "seat",
-  "keyFile": "~/.ssh/seat_ed25519",
-  "knownHostsFile": "~/.config/heliumpublic/known_hosts",
-  "cdpPort": 9222,
-  "piLauncher": "/home/seat/.local/bin/main"
-}
-```
-
-Environment overrides (when non-empty) override the matching key:
-
-| Config key | Environment variable | Required for |
+| Key | Variable | Needed for |
 | --- | --- | --- |
-| `host` | `HELIUMPUBLIC_HOST` | Form 1 and Form 2 |
-| `port` | `HELIUMPUBLIC_PORT` | Form 1 and Form 2 |
-| `user` | `HELIUMPUBLIC_USER` | Form 1 and Form 2 |
-| `keyFile` | `HELIUMPUBLIC_KEY_FILE` | Form 1 and Form 2 |
-| `knownHostsFile` | `HELIUMPUBLIC_KNOWN_HOSTS_FILE` | Form 1 and Form 2 |
-| `cdpPort` | `HELIUMPUBLIC_CDP_PORT` | Form 1 |
-| `piLauncher` | `HELIUMPUBLIC_PI_LAUNCHER` | Form 2 |
+| `host` | `HELIUMPUBLIC_HOST` | Every form |
+| `port` | `HELIUMPUBLIC_PORT` | Every form |
+| `user` | `HELIUMPUBLIC_USER` | Every form |
+| `keyFile` | `HELIUMPUBLIC_KEY_FILE` | Every form |
+| `knownHostsFile` | `HELIUMPUBLIC_KNOWN_HOSTS_FILE` | Every form |
+| `cdpPort` | `HELIUMPUBLIC_CDP_PORT` | Browser control and screenshots |
+| `piLauncher` | `HELIUMPUBLIC_PI_LAUNCHER` | Screen tasks. An absolute path in the seat |
 
-SSH runs with `-F /dev/null`, `-o IdentitiesOnly=yes`, `-o BatchMode=yes`, `-o StrictHostKeyChecking=yes`, `-o GlobalKnownHostsFile=/dev/null` and `-o UserKnownHostsFile=<knownHostsFile>`.
+Each form makes one SSH call. The call does not read your SSH config: it uses `-F /dev/null`, `-o IdentitiesOnly=yes`, `-o BatchMode=yes`, `-o StrictHostKeyChecking=yes`, `-o GlobalKnownHostsFile=/dev/null` and `-o UserKnownHostsFile=<knownHostsFile>`. Each argument is quoted, so the shell of the seat runs none of your text as a command.
 
 ## Exit codes
 
-- `0`: success.
-- `1`: local screenshot transfer or decoding error, or remote exit 1.
-- `2`: usage error, invalid configuration, refused local output path or missing `ssh` command (no SSH call made).
-- `4`: missing configuration file when the environment also lacks a required field (one line on stderr naming the path; no SSH call made).
-- Any other non-zero code: the exit code returned by `ssh` or the remote command.
+| Code | Meaning |
+| --- | --- |
+| `0` | Success |
+| `1` | The screenshot did not arrive or is broken, or the remote command ended with 1 |
+| `2` | A wrong argument, a fault in the config (also a missing or unknown key, or a `keyFile` or `knownHostsFile` that does not exist), a refused output path, or no `ssh` here. No SSH call was made |
+| `4` | There is no config file, and the variables do not give each needed value. The message names the path. No SSH call was made |
+| Another code | The exit code of `ssh` or of the remote command |
+
+## For the maintainer
+
+This package is separate from `packages/tenantext`, because Pi loads every skill of a package. So a profile without `heliumpublic` does not get the skill. The command is `skills/heliumpublic/scripts/heliumpublic`, with the standard library of Python only. `--idle-timeout` is in the command because agent-browser 0.37.0 has no idle end of its own for a `--cdp` browser.
+
+[The guide](../../docs/guides/heliumpublic.md) says what the install links, and how to remove the module.

@@ -68,9 +68,11 @@ Use the main checkout, its `.local/` session folders and the integration branch 
 
 | Slice | Read first | Only for a gap |
 | --- | --- | --- |
-| `sessions` | The session log `.local/DUMMIES.md` of the main checkout when it exists, the goal and latest entries of each changed `NOTES.md`, the ledger and any stored restart brief. | The last relevant messages of the coordinator with a missing result. Follow [Session source](../retro/SKILL.md#session-source) for project keys and local files. |
+| `sessions` | The session log `.local/DUMMIES.md` of the main checkout when it exists, the entries of the other computers (see the shared log below), the goal and latest entries of each changed `NOTES.md`, the ledger and any stored restart brief. | The last relevant messages of the coordinator with a missing result. Follow [Session source](../retro/SKILL.md#session-source) for project keys and local files. |
 | `repository` | Every merge on the integration branch, branches, worktrees and tags. Include work in other checkouts of this project. | The commits of the merge or branch in question. |
 | `tickets` | All pages of changed and closed issues and all open issues, including unchanged work and `needs-approval`. Follow `docs/agents/issue-tracker.md` of the project. | Comments of the issue in question. |
+
+**Shared log.** Always run `python3 <P> recent --entries 50` with the project as the current directory, also when you read the log file: the user can share the log between computers, and the file has only the entries of this computer. A line `share: on` in the output means that the command also gives entries of the other computers. Without that line, the command only read the local log. When the output has `NO COMPLETE FETCH NOW`, entries of other computers can be missing: report that, and do not conclude that there are none. `<P>` is the absolute path of `../dummies/scripts/page.py`, from the directory of this `SKILL.md`. Add `--full` for complete texts. When the last line names entries that are not shown and the window needs them, run the command again with the `--entries <number>` of that line, exactly as printed.
 
 Index **every** coordinator session active in the window, including sessions that started earlier. Match session metadata to records before opening raw messages. Keep the decisions, failures, deadlines and outstanding calls, even calls from before the window. Combine repeated reports of the same work. Name each session with no record. For a thread, follow only its links except for requested scores.
 

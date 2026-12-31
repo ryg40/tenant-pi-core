@@ -56,6 +56,8 @@ export const isRecallableText = (text: string): boolean => {
 };
 
 const BUSY_TIMEOUT = 5000;
+// The wait of the last steps of a clear. The checkpoint holds the write lock while it waits, so another session waits with it.
+const CLEAN_TIMEOUT = 1000;
 // The connection settings; they take no lock. The WAL switch and the schema come after them.
 const PRAGMAS = `
   PRAGMA busy_timeout = ${BUSY_TIMEOUT};
@@ -202,12 +204,27 @@ export class RecallStore {
     return (rows as Record<string, unknown>[]).map(toItem);
   }
 
-  /** Deletes every stored input. */
-  clear(): void {
+  /**
+   * Deletes every stored input, all or none, and then each piece of it in the files.
+   *
+   * The deletion of a row only marks its pieces in the FTS5 index as deleted, so `delete-all` empties the index, also the
+   * pieces that an earlier version left. `VACUUM` writes the file new, and the checkpoint empties the `-wal` file.
+   * Returns false when one of these last two steps failed, for example because another session kept the store busy: the inputs are gone, but pieces can
+   * be left in the files until the next clear.
+   */
+  clear(): boolean {
     this.transaction(() => {
-      this.db.exec("DELETE FROM recall_items; DELETE FROM inputs");
+      this.db.exec("DELETE FROM recall_items; DELETE FROM inputs; INSERT INTO recall_fts(recall_fts) VALUES ('delete-all')");
     });
-    this.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    try {
+      this.db.exec(`PRAGMA busy_timeout = ${CLEAN_TIMEOUT}; VACUUM`);
+      // A busy checkpoint is no error for SQLite: it says so in its row.
+      return this.db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get()?.busy === 0;
+    } catch {
+      return false;
+    } finally {
+      this.db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT}`);
+    }
   }
 
   /**

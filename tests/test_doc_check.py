@@ -123,12 +123,14 @@ class InstallExampleTests(unittest.TestCase):
 
     def test_peer_override_uses_the_clone_path(self):
         shown = re.compile(r"PI_CODING_AGENT_DIR=\S+ node (\S+)")
-        for name in (*self.DOCS, "POST_INSTALL.md"):
+        shows = ("docs/guides/pi-install-modules.md", "POST_INSTALL.md")
+        for name in (*self.DOCS, *shows):
             text = (ROOT / name).read_text(encoding="utf-8")
             with self.subTest(name=name):
                 self.assertNotIn("node scripts/patch_extension_peers.mjs", text)
                 paths = shown.findall(text)
-                self.assertTrue(paths)
+                if name in shows:
+                    self.assertTrue(paths)
                 for path in paths:
                     self.assertIn(path, ("<clone>/scripts/patch_extension_peers.mjs",
                                          '"$HOME/tenant-pi/scripts/patch_extension_peers.mjs"'))

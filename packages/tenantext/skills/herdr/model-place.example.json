@@ -1,0 +1,12 @@
+{
+  "comment": "Copy to <XDG_CONFIG_HOME or ~/.config>/herdr-skill/model-place.json on the machine that runs model-place. `model-place --help` explains each key. The names below `systems` are the ids of the systems in the source file. A system without a rule is closed.",
+  "source": {
+    "on": "server",
+    "file": "/srv/status/systems.json"
+  },
+  "systems": {
+    "gpu-server": {"open": true},
+    "workstation": {"max_need_gib": 9, "open_until": "2026-01-31T12:00:00Z"},
+    "laptop": {"open": false}
+  }
+}

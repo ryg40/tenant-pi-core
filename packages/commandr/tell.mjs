@@ -285,7 +285,7 @@ async function newerWord(space, pane, address, machine, known) {
 	if (data.now < before - CLOCK_S || data.now > after + CLOCK_S) return unknown("the clock of that machine differs from the clock here");
 	// The worst case here: the clocks can differ by this much, and it contains the duration of the call.
 	const newest = data.newest + Math.max(after - data.now, data.now - before);
-	return newest * 1000 >= known ? `a text came in there, or a note of one changed, at ${iso(data.newest * 1000)}, and that is not surely before --known. Read the space first` : null;
+	return newest * 1000 >= known ? `a text came in there, a note of one changed, or its coordinator started after a change of the notes switch, at ${iso(data.newest * 1000)}, and that is not surely before --known. Read the space first` : null;
 }
 
 async function orderSpace(args) {

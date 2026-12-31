@@ -1,128 +1,85 @@
-# okknow
+# okknow as a source
 
-## One item
+An okknow source shows the pages of an OpenKnowledge base in [the memory viewer](../../README.md). One entry is one page. Its name is the path without `.md` or `.mdx`, for example `projects/gateway/brief`. Not verified: the viewer against a live OpenKnowledge server.
 
-One item is one OpenKnowledge page.
-Its identifier is the document name without `.md` or `.mdx`, such as `projects/gateway/brief`.
-The reader shows the Markdown body and the page metadata separately.
-The title comes from frontmatter, the first heading, or the document name.
+A base can hold a copy of an LLM Wiki in its folder `wiki/`. With both sources, such a page shows two times.
 
-The `wiki/` folder mirrors llm-wiki pages.
-One page can therefore appear in both the okknow source and the llm-wiki source.
-The app does not remove these duplicates.
+## The entry in the settings file
 
-## Access
+Do the steps of [Add a source](../add-a-source.md#add-a-source). The example has an invented address:
 
-The preferred access mode is `http`.
-It uses the Model Context Protocol (MCP) endpoint at `/mcp` and the document API at `/api/document`.
-Both endpoints use the configured HTTPS origin and the same Basic-auth credential file.
-The origin contains only a host and an optional port.
-The adapter refuses embedded credentials, paths, queries, fragments, and redirects.
-It never falls back to the unauthenticated container port.
+```json
+{
+  "sources": [
+    {
+      "id": "okknow",
+      "type": "okknow",
+      "mode": "live",
+      "access": "http",
+      "origin": "https://knowledge.example.invalid",
+      "credentialFile": "/home/me/.config/tenant-servr/memory-secrets/okknow-auth"
+    }
+  ]
+}
+```
 
-The `credentialFile` holds `user:password` for this stack.
-The adapter does not read credentials from shell environment variables.
-Host values and credential files stay outside tracked files.
+| Field | Meaning |
+| --- | --- |
+| `access` | `http` asks the server and is the default. `files` reads [the folder of the base](#read-the-folder-without-the-server) |
+| `origin` | The address of the server: `https`, the host and an optional port. The viewer refuses a login, a path or a query in it |
+| `credentialFile` | The path of a file (mode 0600) with `user:password` for the server |
+| `refreshSeconds` | How long the counts of the top folders stay, or with `files` the whole index. Default: 120 |
+| `timeoutMs` | The time limit of one request with `http`. Default: 15,000 milliseconds. One action needs several requests, and the page waits at most 12 seconds for all of them |
+| `path` | Only with `files`: the folder of the base |
 
-Each MCP read initializes a session and sends `notifications/initialized` before the tool call.
-The adapter passes the `mcp-session-id` header on later requests.
-It accepts JSON and server-sent events (SSE), including open streams with notifications.
-It closes the session with `DELETE /mcp` after the read or a failure.
-This DELETE closes protocol state; it does not delete a page.
-A cleanup failure does not replace the read result.
+[The common fields](../add-a-source.md#the-settings-file) are `id`, `type`, `mode`, `name` and `description`.
 
-## Folders and recent pages
+After a changed password, write the new one into the file and start servr again.
 
-The adapter lists a folder with exactly `ls -l '<dir>'` through the `exec` tool.
-It accepts relative paths with ASCII letters, digits, spaces, dots, underscores, hyphens, and slashes.
-It refuses quotes, parent segments (`..`), shell operators, backticks, line breaks, absolute paths, and leading hyphens before any request.
+## What goes out
 
-Folder counts use `enrichedPaths[].recursiveMdCount` when the server provides it.
-The overview counts Markdown files by their top-level folder with this fixed command:
+With `http`, the viewer sends the user and password with each request to `origin`, and to no other address. It follows no redirect. It asks for these things only:
+
+| Request | Use |
+| --- | --- |
+| `POST /mcp`, tool `search` | Your search text, over the titles and the content of the pages |
+| `POST /mcp`, tool `exec` with `ls -l '<folder>'` | The list of one folder |
+| `POST /mcp`, tool `exec` with the command below | The number of pages in each top folder |
+| `GET /api/document?docName=<name>` | One page |
+| `DELETE /mcp` | Closes the session of the request. It deletes no page |
 
 ```sh
 find . -type f -name "*.md" | cut -d/ -f2 | sort | uniq -c
 ```
 
-The overview groups root Markdown files under `Top level`.
-It excludes the top-level folders `.ok`, `.git`, `.pi`, `.obsidian`, `node_modules`, and `assets`.
-Folder lists also hide those names.
+The server runs this command, not you. Your search text is never a part of a command. The viewer refuses a folder name with other characters than ASCII letters, digits, spaces, `.`, `_`, `-` and `/`, with `..`, or with `/` or `-` at its start, and sends nothing then.
 
-Recent pages come from each folder's `mostRecentMd` entry.
-Their dates come from `mostRecentMd.updatedAt`, not a file-time field.
-This list samples one page per reported folder; it is not a complete newest-page ranking.
-The overview has no single newest date.
+## What you see
 
-The listing parser accepts English month names and either a time or an explicit year.
-It ignores warning lines before the listing.
-It treats listing dates as UTC.
-For a time without a year, it uses the current year unless that date is in the future.
-In that case, it uses the previous year.
+- The folders of the base, without `.ok`, `.git`, `.pi`, `.obsidian`, `node_modules` and `assets`. Pages outside a folder count as `Top level`.
+- The title comes from the page properties, else from the first heading, else from the name.
+- The list of the newest entries has one page for each top folder, the newest one that the server names. It is not a list of all new pages, and the source has no newest date.
+- The dates in a folder come from the list of the server, read as UTC. When the list has no year, the viewer takes this year, or the last one when the date would be in the future.
+- A search covers the whole base, also from inside a folder. When the server has not built its search index yet, a note says that results can be missing.
 
-## Search and document reads
-
-Search calls only the `search` tool with a query and the `page` and `content` scopes.
-The query stays in a JSON argument; it never becomes a shell command.
-Results keep the server's document name, title, score, and available preview.
-The app does not compare this score with scores from another source.
-A cold index produces a note that results can be incomplete.
-HTTP search covers the base; it does not apply a folder filter.
-
-A page read uses `GET /api/document?docName=<name>`.
-The response must contain the exact requested `docName`.
-A mismatch gives `bad_reply`; HTTP 404 gives no item.
-HTTP 401 and 403 give `denied`.
-MCP tool failures give `failed` without exposing the server's error text.
-
-## File access
-
-The optional `files` mode indexes a read-only content mount instead of using the server.
-It needs owner approval because it bypasses server authentication and attribution.
-It does not use a credential or make a network request.
-
-This mode reads `.md` and `.mdx` files, skips hidden entries and the excluded folders, and does not follow symbolic links.
-It searches the local index and supports a folder filter.
-Its date uses frontmatter `updated`, `date`, or `created`, then the file modification time.
-It keeps the index in process memory and writes nothing to the source.
-
-The scan skips files only for `EACCES`, `EPERM`, `ENOENT`, a path outside the root, or a path that is not a file.
-It skips subdirectories only when listing fails with `EACCES`, `EPERM` or `ENOENT`.
-A successful partial load removes skipped entries and reports nonzero skip counts without names or paths.
-No documents with any skip fails the reload, as does an unreadable root or any other read or parser error.
-A failed reload keeps the previous index with an error status.
-Failed loads, including the initial load, retry only after the refresh interval.
-
-## Limits
-
-| Limit | HTTP mode | Files mode |
+| Limit | With `http` | With `files` |
 | --- | --- | --- |
-| Browse page | 200 items | 200 items |
-| Search request | Default 20; maximum 100 | Default 20 |
-| Refresh | Top-level counts: 120 seconds by default | Full index: 120 seconds by default |
-| Timeout | 15 seconds per request by default, including the response body | No adapter-specific deadline |
-| File coverage | Overview counts lowercase `.md`; browsing also lists lowercase `.mdx` | At most 25,000 Markdown files |
-| Large files | No adapter-specific response size cap | Files over 2 MiB have an empty body |
+| Pages on one page of a folder | 200 | 200 |
+| Search results | 100 inside the source, 10 in the search over all sources | The same |
+| Which files | Folders show `.md` and `.mdx`. The counts have only `.md` | The first 25,000 Markdown files |
+| Large pages | No limit | A page over 2 MiB shows no text |
 
-`refreshSeconds` changes the refresh interval.
-`timeoutMs` changes the HTTP request deadline.
-One MCP read makes several requests; the timeout is not a deadline for the whole session.
-The hub applies its own deadline to source operations.
+## Read the folder without the server
 
-## Verification
+With `"access": "files"` and `path`, the viewer reads the `.md` and `.mdx` files of the base on this computer. It sends nothing and needs no login. The server then checks no right and records no reader, so ask the owner of the base first.
 
-The tests use local HTTPS stubs and synthetic page content from `sample/okknow.json`.
-They generate a temporary certificate with OpenSSL and trust it only in the isolated test process.
-They close the stub servers and remove their temporary files.
-They do not contact the live server or use shell credentials.
+The viewer skips hidden files and the folders named above, and follows no symbolic link. A search looks for the words of your text, also in one folder only. The date comes from `updated`, `date` or `created` of the page, else from the file. [How the viewer reads local files](../add-a-source.md#sources-of-local-files) holds here too.
 
-Run the approved check from the repository root:
+## When it fails
 
-```sh
-cd app && node --test 'tests/*.test.mjs'
-```
+[The messages of all sources](../add-a-source.md#when-a-source-shows-an-error) say what to do. For okknow also:
 
-The suite checks the allowed tool calls, session cleanup, JSON and SSE responses, error states, redirects, and timeouts.
-It also checks path refusal, listing dates, counts, recent dates, document identity, and file access.
-
-The live check is skipped: it needs a stack credential.
-`node check-readonly.mjs` in the package runs the read-only guard.
+- **"The source is not configured correctly."** The address is not `https`, or it has more than a host and a port.
+- **"No credential is available for this source."** The file has no `:` between user and password.
+- **"The read failed."** The server refused a request or ended it with an error. The viewer does not show the text of the server.
+- **"The service returned an invalid reply."** Another server answers at this address, or it sent another page than the one that you opened.

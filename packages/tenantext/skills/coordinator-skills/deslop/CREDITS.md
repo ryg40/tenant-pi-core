@@ -14,6 +14,7 @@ The frontmatter `name` is the upstream one. The file `agents/openai.yaml` is new
 
 ## Changes from the pinned upstream commit
 
+- The description sends AI phrases in a page or another text to `unslop`.
 - The diff starts at the merge base with the integration branch and includes uncommitted changes. Only lines of the diff are edited.
 - New focus areas: wrappers and options with one caller, fallbacks nobody asked for, second copies of helpers, tests that pin a detail, and padding in documents.
 - New guardrails: name the caller before a check goes, keep checks that guard something, name the replacing test, and run the tests before and after.

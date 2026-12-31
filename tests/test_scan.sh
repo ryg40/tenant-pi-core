@@ -116,6 +116,16 @@ expect_status "staged new file: finding" 1 in_repo "$work/wt" sh "$scan" tree
 expect_status "staged mode: finding" 1 in_repo "$work/wt" sh "$scan" staged
 expect_out "staged mode names the file" "untracked.txt:1"
 
+echo "# a tracked file that the scan cannot read"
+new_repo "$work/unread"
+printf 'x = "%s"\n' "$token" >"$work/unread/README"
+chmod 000 "$work/unread/README"
+if [ "$(id -u)" -eq 0 ]; then
+    echo "skip - unreadable tracked file: root can read each file"
+else
+    expect_status "unreadable tracked file: tool error, not a clean result" 2 in_repo "$work/unread" sh "$scan" tree
+fi
+
 echo "# encoded secrets"
 # A base64-encoded synthetic token: the scan decodes it (--max-decode-depth).
 encoded=$(printf 'key = "%s"\n' "$token" | base64 | tr -d '\n')
@@ -155,6 +165,16 @@ g -C "$work/host" checkout -q -b other
 g -C "$work/host" tag portable/1
 expect_status "host value, default level with a tag portable/* at HEAD is fail" 1 in_repo "$work/host" sh "$scan" tree
 expect_status "host value, SCAN_REF=refs/heads/x sets warn" 0 in_repo "$work/host" env SCAN_REF=refs/heads/x sh "$scan" tree
+g -C "$work/host" tag -d portable/1 >/dev/null
+for branch in portable-core portable-core/next; do
+    # Git cannot hold both names at one time.
+    g -C "$work/host" checkout -q -b "$branch"
+    expect_status "host value, default level on branch $branch is fail" 1 in_repo "$work/host" sh "$scan" tree
+    g -C "$work/host" checkout -q other
+    g -C "$work/host" branch -q -D "$branch"
+done
+g -C "$work/host" tag core/1
+expect_status "host value, default level with a tag core/* at HEAD is fail" 1 in_repo "$work/host" sh "$scan" tree
 
 echo "# development-only host rules"
 new_repo "$work/dev"
@@ -271,6 +291,12 @@ mv "$work/local-deny.saved" "$local_deny"
 printf 'bad"pattern\n' >>"$local_deny"
 expect_status "a quote in the local deny list: usage error" 2 sh "$scan" selftest
 expect_out "a quote in the local deny list: message" ".local/host-values.deny: a pattern contains a quote"
+# The last word of a list without a final newline counts too.
+printf '%s' "$host_name" >"$local_deny"
+printf 'name: %s\n' "$host_name" >"$work/local/last-word.txt"
+g -C "$work/local" add last-word.txt
+expect_status "a local list of one word without a final newline: finding" 1 in_repo "$work/local" sh "$scan" --level fail tree
+expect_out "a local list of one word without a final newline: rule" "last-word.txt:1  rule host-value-local-1"
 write_local_deny "$host_path" "$host_name"
 
 echo "# allow list"
@@ -649,6 +675,19 @@ g -C "$c" commit -q --no-verify -m "leak without hook"
 expect_status "pre-push: a push with a token is refused" 1 g -C "$c" push -q origin main
 expect_out "pre-push: message" "pre-push: push refused"
 expect_status "pre-push: the remote branch is unchanged" 0 test "$(g -C "$work/remote.git" rev-parse main)" = "$before"
+
+# Without a filled local list the scan finds no private name: no release ref goes out, other refs do.
+g -C "$c" branch -q release-try "$before"
+for state in empty missing; do
+    if [ "$state" = empty ]; then printf '# no pattern\n' >"$c/.local/host-values.deny"
+    else rm "$c/.local/host-values.deny"; fi
+    for ref in refs/heads/portable refs/tags/portable/1 refs/heads/portable-core refs/heads/portable-core/x refs/tags/core/1; do
+        expect_status "pre-push: $state local list, $ref: refused" 1 g -C "$c" push -q --dry-run origin "release-try:$ref"
+    done
+    expect_status "pre-push: $state local list, a development branch: accepted" 0 g -C "$c" push -q --dry-run origin release-try:topic
+done
+cp "$local_deny" "$c/.local/host-values.deny"
+g -C "$c" branch -q -D release-try
 
 # Continue on a branch without the leak commit.
 g -C "$c" checkout -q -b clean "$before"

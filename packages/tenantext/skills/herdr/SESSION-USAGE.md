@@ -1,8 +1,10 @@
 # The session file of a machine
 
-`scripts/session_usage.py` writes one JSON file with the agent sessions of the machine, their memory and the number of worktrees. A timer starts it each minute, or more often. Another program reads the file, for example a page that shows how much room a machine has. An agent does not need this document for its work.
+`scripts/session_usage.py` writes one JSON file with the agent sessions of a Linux machine, their memory and the number of worktrees. This page is a reference for the author of a program that reads this file, for example a page that shows how much room a machine has. An agent does not need it for its work.
 
-The program reads `/proc`, `/sys/fs/cgroup` and `.git` folders. It starts no program, opens no network connection and ends no program. It runs on Linux only.
+## Install
+
+[The page of the timer](SESSION-USAGE-TIMER.md) has the steps to install, check, update and remove it.
 
 ## Example
 
@@ -47,14 +49,14 @@ All values are invented.
 
 ## Fields
 
-`null` means "not known". It never means zero, none or healthy. The one exception is `project`, which is also `null` when there is no project. An empty list means that the program looked everywhere and found nothing. When a whole step fails, the program writes `null` and one line to stderr, which names the step and the kind of error. Amounts are bytes. Times are UTC, always in this form.
+`null` means "not known", never zero, none or healthy. Only `project` is also `null` when there is no project. An empty list means that the program looked everywhere and found nothing. When a whole step fails, the program writes `null`, and one line to stderr with the step and the kind of error. Amounts are bytes. Times are UTC, always in this form.
 
 | Field | Meaning |
 | --- | --- |
 | `schema` | The format version. A new field, a removed field or a new meaning gets a new number. A reader refuses a number that it does not know. |
 | `checked_at` | The time directly before the reading. The values are from between this time and a few seconds later. The writer does not mark an old file, so the reader must check the age. |
 | `start_mark` | A text that changes when the machine or the container starts again. It has no other meaning. |
-| `agent_groups` | The groups of the agent terminals: the units `hc-hold-*.service` of `herdr-core`. `[]` means no group. `null`: a group can be missing, because a folder could not be read, because one `id` stands for more than one group, or because no group was found and the group of a session is not known. A group that a session names but that has no folder is in the list, with `null` for each amount. |
+| `agent_groups` | The groups of the agent terminals: the units `hc-hold-*.service` of `herdr-core`. `[]` means no group. [`null`](#when-agent_groups-is-null) means that a group can be missing. |
 | `agent_groups[].high_bytes`, `max_bytes` | The limits of the group itself, or `"max"` for no limit. A limit of a group above it is not in the file. |
 | other fields of `agent_groups[]` | `memory.current`, and from `memory.stat`: `anon`, `shmem`, `kernel`, `slab_reclaimable`, `file_dirty` (`dirty_bytes`) and `file_writeback` (`writeback_bytes`). |
 | `sessions` | The live agent sessions. `null` when the processes cannot be read, or when they changed during each of three readings. A session that starts during the reading can be missing. See [What a session is](#what-a-session-is). |
@@ -67,6 +69,14 @@ All values are invented.
 | `sessions[].request` | Always `null` in schema 1: no program gives a session its request number yet. |
 | `worktrees` | The linked worktrees for each project, or `null` for the whole list. See [Worktrees](#worktrees). |
 | `full_check` | Always `null` in schema 1: the program does not know whether a full check runs. A reader must not end a slot because of this `null`. |
+
+### When agent_groups is null
+
+- A folder could not be read.
+- One `id` stands for more than one group.
+- No group was found, and the group of a session is not known.
+
+A group that a session names but that has no folder is in the list, with `null` for each amount.
 
 ## What a session is
 
@@ -93,7 +103,9 @@ An ending `.git` is left out. A name starts with a letter or a digit, and has at
 
 ## Worktrees
 
-The program counts the linked worktrees of two kinds of repositories: those with a `.git` folder directly in a folder of `--clones`, and those in which a session works. The main checkout does not count, and neither does a worktree whose folder is gone. A folder that is still there without its `.git` file is not gone. A worktree counts when its `.git` file leads back to its entry in the repository. Clones with the same folder name count together. A project that is not in the list is not known; it does not have zero worktrees. A project whose clones are neither in the folders nor used by a session is not found.
+The program counts the linked worktrees of repositories with a `.git` folder directly in a folder of `--clones`, and of those in which a session works. Another project is not in the list: it is not known, and does not have zero worktrees. Clones with the same folder name count together.
+
+A worktree counts when its `.git` file leads back to its entry in the repository. The main checkout does not count, and neither does a worktree whose folder is gone. A folder that is still there without its `.git` file is not gone.
 
 | State | What the file has |
 | --- | --- |
@@ -111,9 +123,9 @@ A file of a repository that is no regular file, or is larger than 64 KiB, counts
 
 A command of a session can run in another group, for example after `systemd-run --scope`. Its memory is in `memory_bytes`, but not in the group. Compare only `group_memory_bytes` with the values of the group.
 
-The groups and the sessions are read one after the other, not at one moment. The kernel also keeps memory in the group that used it first, when a process moves later. So the sum of `group_memory_bytes` is close to a part of the group, not exact.
+**The sum is not exact.** The groups and the sessions are read one after the other. The kernel also keeps memory in the group that used it first, when a process moves later. So the sum of `group_memory_bytes` is only close to a part of the group.
 
-The processes of one session are also read one after the other. When a process starts or ends during the reading, `memory_bytes` and `group_memory_bytes` can both be too small or too large, and nothing marks this: the value is not `null`. The reason is that the kernel divides a shared page by the number of processes at that moment. Measured with invented programs:
+**A value can be wrong without a mark.** The processes of one session are also read one after the other, and the kernel divides a shared page by the number of processes at that moment. When a process starts or ends during the reading, `memory_bytes` and `group_memory_bytes` can both be too small or too large, and are not `null`. Measured with invented programs:
 
 | What happened | Real memory | Shown |
 | --- | --- | --- |
@@ -138,99 +150,6 @@ The age of the file does not help here. Neither sum proves that another reading,
 
 ## A copy from another machine
 
-The age of a copy grows up to the sum of the interval of the writer, the interval of the fetch, and the time that both runs need. Keep this sum below 80 seconds. With a fetch each 30 seconds, the writer must also run each 30 seconds. Add a drop-in for the timer on the machine of the writer, `/etc/systemd/system/session-usage.timer.d/interval.conf`:
-
-```ini
-[Timer]
-# The empty line removes all times of the timer, so both are set again.
-OnUnitActiveSec=
-OnBootSec=30s
-OnUnitActiveSec=30s
-```
+The age of a copy grows up to the sum of three times: the interval of the writer, the interval of the fetch, and the time that both runs need. Keep this sum below 80 seconds. With a fetch each 30 seconds, [the writer must also run each 30 seconds](SESSION-USAGE-TIMER.md#run-it-more-often).
 
 The fetch checks the copy by rule 1 and keeps its `checked_at`. It writes a temporary file in the same folder, gives it the mode 0640 and renames it, so that a reader never sees a half file. When the fetch fails, the old copy stays.
-
-## Install
-
-The files are in `systemd/`. Do these steps as root. `<reader>` is the number of the group that reads the file.
-
-```sh
-install -D -m 0644 scripts/session_usage.py /usr/local/lib/session-usage/session_usage.py
-install -d -o root -g <reader> -m 2750 /var/lib/session-usage
-echo 'CLONES=<folder with clones>' > /etc/session-usage.env   # CLONES= when there is no such folder
-install -m 0644 -t /etc/systemd/system systemd/session-usage.service systemd/session-usage.timer
-systemctl daemon-reload
-systemctl start session-usage.service
-stat -c '%a %u:%g %y' /var/lib/session-usage/session-usage.json
-journalctl -u session-usage.service -n 5 --no-pager
-python3 -I -B - <<'EOF'
-import json
-
-def unknown(value, path=""):
-    if isinstance(value, dict):
-        return [one for key in value for one in unknown(value[key], f"{path}.{key}")]
-    if isinstance(value, list):
-        return [one for item in value for one in unknown(item, path + "[]")]
-    return [path] if value is None else []
-
-data = json.load(open("/var/lib/session-usage/session-usage.json"))
-print("read at", data["checked_at"], "- entries:", {key: len(data[key] or []) for key in ("agent_groups", "sessions", "worktrees")})
-paths = unknown(data)
-for path in sorted(set(paths)):
-    print("not known:", path, paths.count(path), "times")
-known = {group["id"] for group in data["agent_groups"] or []} | {"none", None}
-print("sessions with a group that is not in the list:", sum(one["agent_group"] not in known for one in data["sessions"] or []))
-EOF
-```
-
-Then compare the number of worktrees of one project with Git. Take a project whose main checkout is directly in a folder of `CLONES`, and which has worktrees and only one clone:
-
-```sh
-python3 -I -B - '<main checkout of the project>' <<'EOF'
-import json, os, subprocess, sys
-
-checkout = os.path.realpath(sys.argv[1])
-listed = subprocess.run(["git", "-C", checkout, "worktree", "list", "--porcelain"], check=True, capture_output=True, text=True).stdout
-# Git also lists the main checkout, as the first one, and worktrees whose folder is gone. The file counts neither.
-folders = [line.removeprefix("worktree ") for line in listed.splitlines() if line.startswith("worktree ")][1:]
-data = json.load(open("/var/lib/session-usage/session-usage.json"))
-print("Git:", sum(map(os.path.exists, folders)))
-print("file:", [one["worktrees"] for one in data["worktrees"] or [] if one["project"] == os.path.basename(checkout)])
-EOF
-```
-
-A run can succeed and still write `null`. So check the content before you enable the timer:
-
-- `stat` shows the mode `640`, the group of the reader and the present time.
-- The numbers of sessions and groups fit what runs on the machine.
-- The second script shows the same number for Git and for the file. When a worktree was made or removed after the reading, start the service again and compare again.
-- `.full_check` and `.sessions[].request` are always "not known". `.sessions[].project` is, for a session outside a repository or with a [name that is not allowed](#the-name-of-a-project). `.sessions[].group_memory_bytes` is, for a session in no group.
-- `.worktrees` is "not known" when `CLONES=` is empty and no session works in a repository.
-- Find the reason for each other "not known", above all for `.sessions[].memory_bytes` and for the amounts of `.agent_groups[]`. The journal names a step that failed as a whole. It does not name a single value.
-- The last line of the first script shows 0.
-
-Then enable the timer:
-
-```sh
-systemctl enable --now session-usage.timer
-```
-
-One check waits until the reader has its mount: the reader itself can open the file, with its own user and through its own mount. It does not hold back the timer.
-
-A merge or an update of the kit does not change the installed copy. For a new version, do the first line again. When the unit files changed, also do the line that installs them, and then `systemctl daemon-reload`. After each change, start the service once and check the content again.
-
-To run the program as another user, give that user the folder `/var/lib/session-usage` and add the drop-in `/etc/systemd/system/session-usage.service.d/user.conf` with `User=`. The program then cannot read some values of processes of other users: the `project` of their sessions is `null`, and `memory_bytes` is `null` for each session with such a process, for example one that runs `sudo`. A process of the same user that forbids inspection, as some programs that hold keys do, has the same effect. A session whose working folder cannot be read also makes `worktrees` `null`. If the system hides the processes of other users, `sessions` is `null`.
-
-To remove it, use this block. It is only for the folders of these steps, which hold nothing else.
-
-Warning: the block deletes the two folders `/usr/local/lib/session-usage` and `/var/lib/session-usage` and the drop-ins of both units with all their content. Do not use it when you chose other folders, or when another program keeps files there, for example a copy from another machine that you still need.
-
-```sh
-systemctl disable --now session-usage.timer
-systemctl stop session-usage.service
-rm -f /etc/systemd/system/session-usage.service /etc/systemd/system/session-usage.timer
-rm -rf /etc/systemd/system/session-usage.service.d /etc/systemd/system/session-usage.timer.d
-rm -f /etc/session-usage.env
-rm -rf /usr/local/lib/session-usage /var/lib/session-usage
-systemctl daemon-reload
-```

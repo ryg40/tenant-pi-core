@@ -2,8 +2,9 @@
 
 A note is a row of the kind word with `auto`: "this text came in at the prompt". It is no proof of who wrote it, so it can
 hold text of an agent. It drops no text of the owner: in doubt, the whole input is the note. A text with no row leaves a
-missed note without the text (missed()).
+missed note without the text (missed()). The owner can switch the notes off for all harnesses: notes_here().
 """
+import contextlib
 import json
 import os
 import re
@@ -12,9 +13,9 @@ import stat
 import time
 import uuid
 
-from _common import (DUTY_KINDS, DUTY_NAME, DutyRefused, HandoffRefused, LedgerError, core_get, core_record, descends_from,
-                     duty_add, duty_damage, duty_rows, duty_writer, handoff_recheck, ledger_dir, ledger_read, ledger_update,
-                     private_dir, read_record, write_private)
+from _common import (DUTY_KINDS, DUTY_NAME, STATE_DIR, DutyRefused, HandoffRefused, LedgerError, _agy_epoch, core_get,
+                     core_record, descends_from, duty_add, duty_damage, duty_rows, duty_writer, handoff_recheck, ledger_dir,
+                     ledger_read, ledger_update, private_dir, read_record, record_path, write_private)
 
 WORD_CHARS = 4000  # the text of a note
 INPUT_BYTES = 4 * 1024 * 1024
@@ -29,6 +30,64 @@ NOTICE_TAGS = ("task-notification|system-reminder|cross-session-message|teammate
 NOTICE = re.compile(rf"<(?:{NOTICE_TAGS})(?:\s[^<>]*)?>")
 # Claude Code marks a pasted text with these two lines. hc also pastes, so a forwarded message comes inside them.
 PASTE = re.compile(r'<pasted_content id="([^"]*)">(.*)</pasted_content id="\1">', re.DOTALL)
+
+
+# ---- The switch of the owner ----
+
+NOTES = ("on", "off")
+NOTES_FILE = os.path.join(STATE_DIR, "duty-notes.json")  # beside the ledgers of all spaces: where the texts go
+
+
+def notes_switch():
+    """("on" or "off", the time of the last change). No file: ("on", None). Raise DutyRefused when it cannot be read: the
+    owner can have switched the notes off, so no text is stored then."""
+    try:
+        with open(NOTES_FILE, encoding="utf-8", opener=_own_file) as f:
+            data = json.load(f)
+        if data["notes"] in NOTES and type(data["at"]) in (int, float) and 0 < data["at"] < 1e11:
+            return data["notes"], data["at"]
+        why = "it holds no state with a time"
+    except FileNotFoundError:
+        return "on", None
+    except (OSError, ValueError, TypeError, KeyError, RecursionError) as exc:
+        why = str(exc)
+    raise DutyRefused(f"the switch of the notes {NOTES_FILE} cannot be read: {why}")
+
+
+def notes_here(created_ms):
+    """True when the terminal that was created at `created_ms` writes notes. After a change, only a terminal that is newer
+    than the change does: an older one can hold a text, or give one again, that the owner typed while the notes were off."""
+    value, at = notes_switch()
+    return value == "on" and (at is None or type(created_ms) in (int, float) and created_ms / 1000 > at)
+
+
+def set_notes(value):
+    try:
+        if notes_switch()[0] == value:
+            return
+    except DutyRefused:
+        pass  # this write repairs it
+    os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
+    panes = os.path.join(STATE_DIR, "panes")
+    records = [read_record(name.removesuffix(".json")) for name in (os.listdir(panes) if os.path.isdir(panes) else [])]
+    # A clock that was set back must not make a running terminal look newer than this change.
+    created = [record.get("created_ms") for record in records if isinstance(record, dict)]
+    write_private(NOTES_FILE, {"notes": value, "at": max(
+        [time.time(), *(ms / 1000 for ms in created if type(ms) in (int, float) and ms < 1e14)])})
+
+
+def notes_line(created_ms):
+    """What the coordinator in the terminal of `created_ms` must know about the notes, or None when it writes them."""
+    try:
+        if notes_here(created_ms):
+            return None
+        why = ("The owner switched the notes of typed texts OFF." if notes_switch()[0] == "off" else
+               "The notes of typed texts are on again, but not in this terminal: they begin with a "
+               "coordinator in a terminal that is created later.")
+    except DutyRefused as exc:
+        why = f"No typed text is stored: {exc}. Ask the owner: on or off? Then run `duty.py notes on` or `duty.py notes off`."
+    return (f"{why} What the owner types here is not in this book. When you are not sure what the owner said, ask. "
+            "Do not copy the words of the owner into the book.")
 
 
 def one_message(text):
@@ -99,18 +158,17 @@ def read_input():
         raise DutyRefused("the input is cut or no JSON") from None
 
 
-def agy_input_steps(path, steps):
-    """The step count of agy at the turn that the last typed text started. agy gives that text again when the end of a
-    background command starts a turn, with a higher count. `steps`, a new input, when the transcript does not show it."""
-    if type(steps) is not int or not os.path.isfile(path):  # the open of a pipe would wait
-        return steps
+def agy_steps(path):
+    """{step: its row for a typed text, None for another kind of step}. An unclear row counts as not there."""
+    if not os.path.isfile(path):  # the open of a pipe would wait
+        return {}
     try:
         with open(path, "rb") as f:
             start = f.seek(max(0, f.seek(0, os.SEEK_END) - AGY_TAIL_BYTES))
             lines = f.read(AGY_TAIL_BYTES).split(b"\n")[1 if start else 0:]  # the first one can be a piece of a row
     except OSError:
-        return steps
-    typed = {}  # step: True for a typed text, False for another kind of step. An unclear row counts as not there.
+        return {}
+    typed = {}
     for line in lines:
         try:
             row = json.loads(line)
@@ -118,20 +176,34 @@ def agy_input_steps(path, steps):
             if type(step) is not int or not isinstance(kind, str) or not kind:
                 continue
             if source == "USER_EXPLICIT" and kind == "USER_INPUT":
-                typed[step] = True
+                typed[step] = row
             # A hook of agy can add a USER_INPUT too, with the source SYSTEM_SDK.
             elif source == "SYSTEM_SDK" or source in ("MODEL", "SYSTEM") and kind != "USER_INPUT":
-                typed[step] = False
+                typed[step] = None
         except (ValueError, KeyError, TypeError, RecursionError):
             continue
-    if steps - 1 not in typed:  # the row of a new input can be missing or damaged
+    return typed
+
+
+def agy_input_steps(typed, steps):
+    """The step count of agy at the turn that the last typed text started. agy gives that text again when the end of a
+    background command starts a turn, with a higher count. `typed`: agy_steps(). `steps`, a new input, when it is not there."""
+    if not typed or steps - 1 not in typed:  # the row of a new input can be missing or damaged
         return steps
     # A later input can be in the transcript already: this script outlives its hook.
-    return max((step + 1 for step, is_typed in typed.items() if is_typed and step < steps), default=steps)
+    return max((step + 1 for step, row in typed.items() if row and step < steps), default=steps)
 
 
-def hook_words(harness, data):
-    """(texts, transcript, key of the input or None) of the input of a hook."""
+def agy_path(data):
+    path = str(data.get("transcriptPath") or "")
+    # agy 1.6.1 can name this folder and write to the other one
+    return path if os.path.exists(path) else path.replace("/.gemini/antigravity/", "/.gemini/antigravity-cli/")
+
+
+def hook_words(harness, data, since=None):
+    """(texts, transcript, key of the input or None) of the input of a hook. `since`, for agy after a change of the switch:
+    `created_ms` of the terminal. Then a text counts only when the transcript proves that the owner typed it there: a
+    conversation can go on in a new terminal, and agy gives its last text again. With no proof: DutyRefused."""
     if harness == "pi":
         texts = answer_words(data["answers"]) if "answers" in data else [data["text"]]
         return [text for text in texts if not one_message(text)], data.get("transcript"), None
@@ -140,12 +212,22 @@ def hook_words(harness, data):
         conversation, steps = data["conversationId"], data.get("initialNumSteps")
         if data.get("rootConversationId", conversation) != conversation or data["invocationNum"] != 0:
             return [], None, None
-        path, text = str(data.get("transcriptPath") or ""), data.get("lastUserInput") or ""
-        if not os.path.exists(path):  # agy 1.6.1 can name this folder and write to the other one
-            path = path.replace("/.gemini/antigravity/", "/.gemini/antigravity-cli/")
-        if one_message(text):
+        path, text = agy_path(data), data.get("lastUserInput") or ""
+        if one_message(text) or not text.strip():
             return [], path, None
-        return [text], path, None if steps is None else f"agy:{conversation}:{agy_input_steps(path, steps)}"
+        counted = type(steps) is int
+        typed, end = agy_steps(path) if counted else {}, time.monotonic() + SCHEDULE_SECONDS
+        while since is not None and counted and steps - 1 not in typed and time.monotonic() < end:
+            time.sleep(0.2)  # the row of a new input, and the file of a new conversation, can come later
+            path = agy_path(data)
+            typed = agy_steps(path)
+        if since is not None:
+            row = typed.get(steps - 1, {}) if counted else {}
+            if row is None:  # the step is no typed text: agy gives an earlier one again
+                return [], path, None
+            if (_agy_epoch(row) or 0) < since / 1000:
+                raise DutyRefused("the transcript of agy does not prove that the owner typed this input in this terminal")
+        return [text], path, None if steps is None else f"agy:{conversation}:{agy_input_steps(typed, steps)}"
     path, given = data.get("transcript_path"), data.get("tool_response")
     if data.get("agent_id"):
         return [], None, None
@@ -187,7 +269,13 @@ def record(args):
     at = _input_time(args.at)
     terminal = os.environ.get("HC_TERMINAL_ID") or ""
     mine, transcript = read_record(terminal) or {}, None
-    coordinator, space = mine.get("role") == "coordinator", mine.get("workspace_id")
+    coordinator, space, created_ms = mine.get("role") == "coordinator", mine.get("workspace_id"), mine.get("created_ms")
+    if coordinator and not notes_here(created_ms):
+        with contextlib.suppress(OSError):
+            os.write(1, b"go\n")  # the hook leaves with no warning
+        return
+    # Not None: the input can be a text from before the change, so a missed note names only its time until the proof.
+    since = created_ms if args.hook == "agy" and notes_switch()[1] is not None else None
     try:
         live, problem = None, None
         if coordinator:
@@ -202,7 +290,8 @@ def record(args):
             pass  # the hook left at its limit
         if not (live or problem):
             return
-        texts, transcript, key = hook_words(args.hook, data)
+        texts, transcript, key = hook_words(args.hook, data, since)
+        since = None
         # A JSON input can hold half a surrogate pair.
         texts = [text for text in (text.encode("utf-8", "replace").decode() for text in texts) if text.strip()]
         if texts and problem:
@@ -212,7 +301,9 @@ def record(args):
     except Exception as exc:  # each class: a text of the owner never goes without a trace
         why = (exc.args[0][1] if isinstance(exc, HandoffRefused) else str(exc) if isinstance(exc, (DutyRefused, OSError))
                else f"unexpected input ({type(exc).__name__})")
-        _miss(space, terminal, why, transcript, at)
+        with contextlib.suppress(DutyRefused):
+            if notes_here(created_ms):
+                _miss(space, terminal, why if since is None else None, transcript, at)
         raise DutyRefused(why) from None
 
 
@@ -223,6 +314,8 @@ def _write(live, space, texts, transcript, key, at):
     def change(data):
         if refusal := handoff_recheck(found, space):
             raise HandoffRefused(refusal)
+        if not notes_here(by["created_ms"]):  # switched off during the wait for the lock
+            return
         for text in texts:
             short = text[:WORD_CHARS]
             if key and any(row.get("source") == key and row["text"] == short for row in duty_rows(data).values()):
@@ -238,11 +331,12 @@ def _write(live, space, texts, transcript, key, at):
 # ---- Texts with no row ----
 
 def _miss(space, terminal, why, transcript, at):
-    """Leave a missed note. When that fails too, record() still ends with its line on standard error."""
+    """Leave a missed note, with no `why` only its time. When that fails too, record() still ends with its line on
+    standard error."""
     name = f"missed-{uuid.uuid4().hex[:10]}"
     try:
-        write_private(os.path.join(private_dir(_missed_dir(space)), f"{name}.json"),
-                      {"id": name, "at": at, "pane": terminal, "why": why[:500], "transcript": transcript})
+        write_private(os.path.join(private_dir(_missed_dir(space)), f"{name}.json"), {"id": name, "at": at, **(
+            {"pane": terminal, "why": why[:500], "transcript": transcript} if why is not None else {})})
     except (OSError, TypeError):
         pass
 
@@ -306,6 +400,9 @@ def newest_typed(space, pane, created_ms):
     """When the newest text came in at the prompt of `space`, whose coordinator is `pane`: {"newest": seconds since 1970,
     "texts", "open", "missed": counts}. It never gives a text and writes nothing. In each doubt it raises: a book that is
     missing or damaged, or a pane for which record() writes nothing, does not say that no text came in."""
+    if not notes_here(created_ms):
+        raise DutyRefused("the notes of typed texts are off there, or on again only for a coordinator in a terminal that is "
+                          "created later")
     if duty_writer({"address": pane, "created_ms": created_ms, "labels": {"herdr.space": space}}, space, _own_file):
         raise DutyRefused("the pane has no record as the coordinator of this space, so its typed texts are not noted")
     for folder in (ledger_dir(space), _missed_dir(space)):
@@ -324,6 +421,8 @@ def newest_typed(space, pane, created_ms):
     times = [row["at"] for row in (*words, *notes)]
     if not words or not all(0 < at < 1e11 for at in times):
         raise DutyRefused("a typed text has no time" if words else "the duty book holds no typed text at all")
-    # A missed note that was removed leaves no other trace than the time of its folder.
-    return {"newest": max(*times, os.stat(_missed_dir(space)).st_mtime), "texts": len(words),
+    # A missed note that was removed leaves no other trace than the time of its folder. After a change of the switch, a
+    # text to an earlier coordinator leaves none at all, so nothing is known from before the record of this one.
+    started = 0 if notes_switch()[1] is None else os.stat(record_path(pane)).st_mtime
+    return {"newest": max(*times, started, os.stat(_missed_dir(space)).st_mtime), "texts": len(words),
             "open": sum(not row.get("closed") for row in words), "missed": len(notes)}

@@ -1,62 +1,43 @@
-# llm-wiki
+# An LLM Wiki as a source
 
-## One item
+An LLM Wiki source shows the pages of a wiki folder in [the memory viewer](../../README.md). One entry is one Markdown file (`.md` or `.mdx`) below the folder `wiki/`. The viewer reads the files on this computer and sends nothing.
 
-One item is one Markdown page under `wiki/` of the configured vault.
-The app uses the relative file path as its identifier.
-The title comes from front matter, the first heading, or the file name.
-The reader shows the body, front matter, relative path, file time and size.
+## The entry in the settings file
 
-## Folders
+Do the steps of [Add a source](../add-a-source.md#add-a-source). This is a whole settings file with one wiki. Replace `/home/me/.llm-wiki` with the folder that holds your `wiki/`:
 
-Folders follow the directory tree under `wiki/`.
-The app labels common folders, such as `wiki/concepts` and `wiki/entities`.
-It skips hidden paths, symbolic links found during traversal, and files named `index.md`.
-It never loads `meta/`.
-Set the existing `includeRaw` option to `true` to include Markdown files under `raw/`.
-Missing `raw/` is allowed.
+```json
+{
+  "sources": [
+    {
+      "id": "llmwiki",
+      "type": "llmwiki",
+      "mode": "live",
+      "path": "/home/me/.llm-wiki",
+      "includeRaw": false
+    }
+  ]
+}
+```
 
-## Dates
+| Field | Meaning |
+| --- | --- |
+| `path` | The folder of the wiki, in full. It must hold a folder `wiki/` |
+| `includeRaw` | `true` also shows the Markdown files below `raw/`. That folder can be missing. Default: `false` |
+| `refreshSeconds` | How long the index stays. Default: 120 |
 
-The displayed date uses this order: `updated`, `created`, `date`, then the file modification time.
-The date label identifies the chosen field.
-The reader also shows the file time separately.
+[The common fields](../add-a-source.md#the-settings-file) are `id`, `type`, `mode`, `name` and `description`. For a second wiki, add an entry with another `id`.
 
-## Refresh
+## What you see
 
-The hub calls `warm()` at startup.
-The first request waits if that initial load has not finished.
-After the first load, requests use the cached index while one background reload runs.
-The next request starts a reload when the refresh interval expires.
-The existing `refreshSeconds` option defaults to 120 seconds.
-There is no periodic timer or file watcher.
+- The folders below `wiki/`, some with a plain name, for example `Concepts` for `wiki/concepts`. The viewer leaves out hidden files, symbolic links, each `index.md` and the folder `meta/`.
+- The title comes from the page properties, else from the first heading, else from the file name.
+- The date is `updated`, else `created`, else `date` of the page, else the time of the file. The page names which one it is, and shows the time of the file beside it.
+- The text, the properties, the path and the size of the page.
+- A search finds pages that hold each word of your search. It takes the first 12 different words with two or more characters. It does not search by meaning.
 
-A reload checks file access, modification times, sizes and identities.
-It reads and parses only new or changed files, and removes entries for missing files.
-An unchanged readable file keeps its parsed entry without another content read.
-Reads run in parallel with a maximum of 16 active file operations.
+## When it fails
 
-The scan skips files only for `EACCES`, `EPERM`, `ENOENT`, a path outside the root, or a path that is not a file.
-It skips subdirectories only when listing fails with `EACCES`, `EPERM` or `ENOENT`.
-A successful partial load stays `ok` and removes skipped entries from the index.
-Its detail includes nonzero skip counts, never skipped names or paths.
-It counts skipped directories separately because their file counts are unknown.
+[The messages of all sources](../add-a-source.md#when-a-source-shows-an-error) say what to do. "The source directory is not available" means that `path` has no folder `wiki/`.
 
-A reload fails if it loads no documents after a skip, cannot read `wiki/`, or loses its mount.
-Any failed reload keeps the previous index and reports an error.
-Transient read errors and parser errors also fail the reload.
-The adapter's `status()` reports the failure without exposing paths or content in the error.
-After any failed load, including the initial load, another request can retry only when the refresh interval expires.
-
-## Limits
-
-- The combined scan stops at 25,000 Markdown paths, including skipped `index.md` paths.
-- The app reads files up to 2 MiB (2,097,152 bytes).
-- An oversized file shows a size notice instead of its text.
-- Each browse page contains at most 200 items.
-- Search uses local text matching, not semantic retrieval.
-- The cache stays in process memory. The app writes nothing to the vault.
-
-Mount the vault read-only.
-The cache can miss an in-place edit that preserves the file identity, size and modification time.
-A file that changes during open or read fails that reload; the previous index remains available.
+[How the viewer reads local files](../add-a-source.md#sources-of-local-files) has the limits, and says why a page can be missing.

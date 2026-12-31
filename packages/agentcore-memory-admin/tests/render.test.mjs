@@ -3,10 +3,13 @@ import assert from "node:assert/strict";
 import * as core from "../../agentcore-memory-core/src/index.mjs";
 import { namespaces, personScope, renderPersonConfig, submitScope, validateRegistry, workerScope } from "../src/core.mjs";
 import { POLICY_LIMIT, memoryArn, policySize, renderPerson, renderService } from "../src/render.mjs";
-import { ACCOUNT, example } from "./fakes.mjs";
+import { makeCore, origin, summary } from "../../agentcore-memory-core/tests/helpers.mjs";
+import { ACCOUNT, allows, example, updateContext } from "./fakes.mjs";
 
 const CANARY = "canary-value-of-the-registry";
 const KEY = "bedrock-agentcore:namespace";
+const SOURCE = "bedrock-agentcore:sourceNamespace";
+const UPDATE = "bedrock-agentcore:BatchUpdateMemoryRecords";
 const DELETES = ["bedrock-agentcore:DeleteMemoryRecord", "bedrock-agentcore:BatchDeleteMemoryRecords", "bedrock-agentcore:GetMemoryRecord"];
 
 function rejects(change, pattern) {
@@ -93,7 +96,8 @@ function invariants(document) {
   assert.equal(resources.size, 1, "one resource");
   assert.ok(![...resources][0].includes("*"), "the resource is not a wildcard");
   for (const statement of document.Statement) {
-    if (statement.Condition?.["ForAllValues:StringLike"]) assert.deepEqual(statement.Condition.Null, { [KEY]: "false" });
+    const listed = statement.Condition?.["ForAllValues:StringLike"];
+    if (listed) assert.deepEqual(statement.Condition.Null, Object.fromEntries(Object.keys(listed).map((key) => [key, "false"])));
     for (const action of statement.Action) assert.ok(!DELETES.includes(action), `no ${action}`);
   }
   for (const action of DELETES) assert.ok(!text.includes(action));
@@ -139,7 +143,66 @@ test("Bruno's policy has the Move statement with the three trees of example-site
   assert.deepEqual(move.Action, ["bedrock-agentcore:BatchUpdateMemoryRecords"]);
   assert.deepEqual(move.Condition["ForAllValues:StringLike"][KEY],
     ["/project/example-site/proposals/*", "/project/example-site/shared/*", "/project/example-site/rejected/*"]);
-  assert.deepEqual(move.Condition.Null, { [KEY]: "false" });
+  assert.deepEqual(move.Condition.Null, { [KEY]: "false", [SOURCE]: "false" });
+});
+
+test("only a maintainer and the submit identity can move, each with a condition on the source", () => {
+  const registry = example();
+  const maintains = (actorId) => registry.projects.some((project) => project.maintainers.includes(actorId));
+  const identities = [
+    ...registry.people.map(({ actorId }) => ({ id: actorId, moves: maintains(actorId), rendered: renderPerson(registry, actorId, { account: ACCOUNT }) })),
+    ...["submit", "worker"].map((kind) => ({ id: kind, moves: kind === "submit", rendered: renderService(registry, kind, { account: ACCOUNT }) })),
+  ];
+  for (const { id, moves, rendered } of identities) {
+    const statements = rendered.real.Statement.filter((statement) => statement.Action.includes(UPDATE));
+    assert.equal(statements.length > 0, moves, id);
+    for (const { Condition } of statements) {
+      assert.ok(Condition["ForAllValues:StringLike"][SOURCE]?.length, id);
+      assert.equal(Condition.Null[SOURCE], "false", id);
+    }
+  }
+});
+
+const permitted = (document, ...records) => allows(document, UPDATE, updateContext(records));
+const update = (source, target) => ({ namespaces: [target], ...(source ? { sourceNamespaces: [source] } : {}) });
+
+test("the policy of a maintainer refuses a foreign source and a missing source", () => {
+  const { real } = renderPerson(example(), "bruno", { account: ACCOUNT });
+  const shared = "/project/example-site/shared/";
+  const proposal = "/project/example-site/proposals/chen/";
+  assert.equal(permitted(real, update("/project/example-project/shared/", shared)), false, "another project");
+  assert.equal(permitted(real, update("/project/example-site-2/shared/", shared)), false, "a project with a longer id");
+  assert.equal(permitted(real, update("/actor/chen/", shared)), false, "a private record of another person");
+  assert.equal(permitted(real, update("/shared/", shared)), false, "a record for everyone");
+  assert.equal(permitted(real, update(null, shared)), false, "no source");
+  assert.equal(permitted(real, update(proposal, shared), update("/actor/chen/", shared)), false, "one foreign source in a batch");
+  assert.equal(permitted(real, update(proposal, "/project/example-project/shared/")), false, "a foreign target, as before");
+  assert.equal(permitted(real, update(shared, shared)), true, "an update without a move");
+});
+
+test("the policy of a maintainer permits the approval and the rejection that the core sends, and refuses both without the source", async () => {
+  const registry = example();
+  const { real } = renderPerson(registry, "bruno", { account: ACCOUNT });
+  const { core: memory, calls } = makeCore(renderPersonConfig(registry, "bruno"), {
+    records: [summary("rec-chen", namespaces.proposals("example-site", "chen"), "a fact")] });
+  const input = { projectId: "example-site", actorId: "chen", memoryRecordId: "rec-chen", reason: "example", reviewer: origin };
+  await memory.approve(input, async () => true);
+  await memory.reject(input, async () => true);
+  const sent = calls.filter((call) => call.method === "batchUpdate").map((call) => call.input.records);
+  assert.equal(sent.length, 2, "one request for the approval and one for the rejection");
+  for (const records of sent) {
+    assert.equal(permitted(real, ...records), true);
+    assert.equal(permitted(real, ...records.map(({ sourceNamespaces, ...rest }) => rest)), false, "no source");
+  }
+});
+
+test("the policy of the submit identity permits an update in place and refuses a project record and a missing source", () => {
+  const { real } = renderService(example(), "submit", { account: ACCOUNT });
+  assert.equal(permitted(real, update("/shared/", "/shared/")), true);
+  assert.equal(permitted(real, update("/actor/alice/", "/actor/alice/")), true);
+  assert.equal(permitted(real, update("/project/example-site/shared/", "/shared/")), false);
+  assert.equal(permitted(real, update("/project/example-site/proposals/chen/", "/actor/alice/")), false);
+  assert.equal(permitted(real, update(null, "/shared/")), false);
 });
 
 test("Dana's scope names her own trees of example-project and nothing else", () => {

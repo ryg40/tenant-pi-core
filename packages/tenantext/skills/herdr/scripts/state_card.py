@@ -372,6 +372,12 @@ def damaged_rows(data):
     return [Row("damaged", name, f"{why}: repair the row in the ledger file by hand", True) for name, why in sorted(causes.items())]
 
 
+def notes_rows(created_ms):
+    """One row when the typed texts are not stored: the coordinator must not take the book for all that the owner said."""
+    line = owner_words.notes_line(created_ms)
+    return [Row("word", "typed-texts", line, "cannot be read" in line)] if line else []
+
+
 def missed_rows(space):
     """The texts that got no row, and each bad file among them, which missed() leaves out."""
     folder = owner_words._missed_dir(space)
@@ -381,7 +387,8 @@ def missed_rows(space):
         return []
     notes = owner_words.missed(space)
     bad = [name for name in sorted(files - {f"{note['id']}.json" for note in notes}) if os.path.lexists(os.path.join(folder, name))]
-    return [Row("word", note["id"], f"a typed text of {utc(note['at'])} is not in the book: see duty.py list") for note in notes] + [
+    return [Row("word", note["id"], f"a typed text of {utc(note['at'])} {'is not in the book' if 'why' in note else 'can be missing'}: "
+                "see duty.py list") for note in notes] + [
         Row("damaged", name.removesuffix(".json"), f"the note of a typed text is damaged: look at missed-words/{name} beside "
             "the ledger", True) for name in bad]
 
@@ -544,7 +551,7 @@ def sections(me, space, folder, own, parts):
         read_part(QUESTIONS, f"{book} in {ledger}", of_ledger(lambda: duty_items(data, ("question",)))),
         read_part(LIMITS, book, of_ledger(lambda: damaged_rows(data) + duty_items(data, ("limit", "decision")))),
         read_part(TASKS, "task ledger and hc get", of_ledger(tasks)),
-        read_part(DUTIES, book, of_ledger(lambda: duty_items(data, ("step", "wait", "word", "lesson")) + missed_rows(space))),
+        read_part(DUTIES, book, of_ledger(lambda: duty_items(data, ("step", "wait", "word", "lesson")) + notes_rows(me.get("created_ms")) + missed_rows(space))),
         read_part(GIT, f"git in {folder}", lambda: git_rows(folder, texts)),
         read_part(ROLES, "the sources of spawn.py", lambda: role_rows(me, own)),
         read_part(ORDERS, orders + absent[orders], lambda: order_rows(me, root)),

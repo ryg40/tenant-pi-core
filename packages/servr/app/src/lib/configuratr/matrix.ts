@@ -14,6 +14,7 @@ import type {
 	ConfiguratrSettingsFile,
 	ConfiguratrSkill
 } from '../client/configuratr.ts';
+import { isKnown, modelNames, providerModels, providerPairs, providers, roleModels, type Known } from './known.ts';
 import { canEnableTool, toolOptions, toolsOn } from './tools.ts';
 
 // A harness of the edition: an id of `harnesses` of the answer.
@@ -24,13 +25,14 @@ export type Control =
 	| { kind: 'switch' }
 	| { kind: 'choice'; options: readonly string[] }
 	| { kind: 'number'; low?: number; high?: number; placeholder?: string }
-	| { kind: 'text' }
+	// `known`: the values of its dropdown. Without them the control is a text field.
+	| { kind: 'text'; known?: Known }
 	| { kind: 'tools'; options: readonly string[]; locked: readonly string[] }
-	| { kind: 'list' }
+	| { kind: 'list'; known?: Known }
 	// One entry for each model: the sheet makes a cell with a choice for each entry (levelCell).
-	| { kind: 'levels'; options: readonly string[] }
-	// A role fixes the harness. A reviewer slot offers a choice of harnesses.
-	| { kind: 'role'; levels: readonly string[]; harness: string | readonly string[] };
+	| { kind: 'levels'; options: readonly string[]; known?: Known }
+	// A role fixes the harness. A reviewer slot offers a choice of harnesses, each with its own known models.
+	| { kind: 'role'; levels: readonly string[]; harness: string | readonly string[]; known?: Readonly<Record<Harness, Known>> };
 export type Write =
 	| { to: 'entry'; file: string; key: string; entry?: string }
 	| { to: 'skill'; skill: string; harness: Harness };
@@ -141,7 +143,7 @@ function shortValue(key: string, value: unknown): Pick<Cell, 'text' | 'unit' | '
 	return { text: String(value), unit: '', look: 'value' };
 }
 
-function controlOf(control: ConfiguratrControl, value: unknown, levels: readonly string[]): Control | null {
+function controlOf(control: ConfiguratrControl, value: unknown, levels: readonly string[], known?: Known): Control | null {
 	switch (control.kind) {
 		case 'bool':
 			return { kind: 'switch' };
@@ -154,17 +156,34 @@ function controlOf(control: ConfiguratrControl, value: unknown, levels: readonly
 			// Claude Code can hold 'auto'. This server only accepts a replacement number.
 			return { kind: 'number', low: control.low, high: control.high, placeholder: value === 'auto' ? value : undefined };
 		case 'text':
-			return { kind: 'text' };
+			return { kind: 'text', known };
 		case 'list': {
-			if (control.key !== 'defaultTools') return { kind: 'list' };
+			if (control.key !== 'defaultTools') return { kind: 'list', known };
 			const held = heldTools(value);
 			const options = toolOptions(held);
 			return { kind: 'tools', options, locked: options.filter((name) => !canEnableTool(held, name)) };
 		}
 		case 'levels':
-			return { kind: 'levels', options: levels };
+			return { kind: 'levels', options: levels, known };
 		case 'read-only':
 			return null;
+	}
+}
+
+// The known values of a model key of the settings file, or undefined: another key, or no list of its harness.
+function knownValues(data: ConfiguratrInventory, file: ConfiguratrSettingsFile, key: string): Known | undefined {
+	const list = data.known?.find(({ harness }) => harness === file.harness);
+	if (!list) return undefined;
+	switch (key) {
+		case 'defaultProvider':
+			return providers(list);
+		case 'defaultModel':
+			return providerModels(list, file.keys.find((one) => one.key === 'defaultProvider')?.value);
+		case 'enabledModels':
+		case 'modelThinkingLevels':
+			return providerPairs(list);
+		case 'model':
+			return modelNames(list);
 	}
 }
 
@@ -177,7 +196,7 @@ function settingAccess(
 ): Access {
 	if (!data.edit || !file.controls) return lock(LOCKS.local);
 	if (file.state !== 'ok') return lock(`The file ${file.path} is ${file.state}.`);
-	const found = control ? controlOf(control, value, data.choices?.levels ?? []) : null;
+	const found = control ? controlOf(control, value, data.choices?.levels ?? [], knownValues(data, file, key)) : null;
 	if (!control || !found) return lock(CODE_KEYS.includes(key) ? LOCKS.code : LOCKS.noControl);
 	return { kind: 'edit', control: found, write: { to: 'entry', file: file.harness, key: control.key } };
 }
@@ -299,6 +318,12 @@ function roleRows(data: ConfiguratrInventory): Row[] {
 	const file = data.modelsFile;
 	const entries = new Map(herdrEntries(data).map((entry) => [entry.entry, entry]));
 	const choices = data.choices;
+	// A harness with a `lowest` level also takes each lower level, and Herdr runs that one as `lowest`.
+	const levelsOf = (harness: string) => {
+		const facts = data.harnesses.find(({ id }) => id === harness);
+		return (facts?.lowest ? choices?.levels : null) ?? facts?.levels ?? [];
+	};
+	const lists = Object.fromEntries((data.known ?? []).map((list) => [list.harness, roleModels(list, levelsOf(list.harness))]));
 	// The guide of the server for its rows, or without a row the Herdr guide of the catalog.
 	const guide = data.models.find((one) => one.source.startsWith('Herdr'))?.explain
 		?? data.explanations.find(({ id }) => id.startsWith('x-herdr'))?.id;
@@ -315,7 +340,7 @@ function roleRows(data: ConfiguratrInventory): Row[] {
 						? lock('This page writes only the roles and the harnesses of the Herdr skill.')
 						: {
 								kind: 'edit',
-								control: { kind: 'role', levels: choices.levels, harness: slot ? choices.herdrHarnesses : fixed },
+								control: { kind: 'role', levels: choices.levels, harness: slot ? choices.herdrHarnesses : fixed, known: lists },
 								write: { to: 'entry', file: 'herdr', key: 'roles', entry }
 							};
 		const label = slot && held?.harness ? (data.harnessLabels[held.harness] ?? held.harness) : '';
@@ -462,6 +487,27 @@ export function levelCell(cell: Cell, entry: string): Cell {
 				? { kind: 'edit', control: { kind: 'choice', options: access.control.options }, write: { ...access.write, entry } }
 				: access
 	};
+}
+
+// Why a saved value needs a look: it is not in a list that was read. '' when it is, and without a list. An item of
+// enabledModels can be a pattern, and Pi itself reports one that finds no model.
+export function notKnown({ access, value }: Cell): string {
+	if (access.kind !== 'edit') return '';
+	const { control } = access;
+	const odd = (known: Known | undefined, names: readonly string[]) => {
+		const out = known ? names.filter((name) => name && !isKnown(known, name)) : [];
+		return out.length ? `Not in the list of this field: ${out.join(', ')}. Check the name.` : '';
+	};
+	switch (control.kind) {
+		case 'text':
+			return odd(control.known, [String(value ?? '')]);
+		case 'levels':
+			return odd(control.known, entriesOf(value).map(([name]) => name));
+		case 'role':
+			return value === null ? '' : odd(control.known?.[(value as RoleValue).harness], [(value as RoleValue).model]);
+		default:
+			return '';
+	}
 }
 
 // Apply the confirmed entry to the latest inventory. Another save may have finished in the meantime.

@@ -1,101 +1,127 @@
 # Measure what Commandr would do
 
-These commands help you decide whether Commandr could answer some questions for you. They only measure: none of them answers a question, sends anything to a pane, starts work or starts by itself. Each one runs only when you give the command.
+These commands help you decide whether Commandr could answer some questions for you. None of them answers a question, sends anything to a pane or starts work. Each one runs only on your command.
 
 | Command | What it does | Model |
 | --- | --- | --- |
-| `commandr dryrun` | Reads the open questions again and again and stores what Commandr would do. | The judge that you set |
-| `commandr dryrun-report` | Compares the dry run with your real answers. | None |
-| `commandr headstart` | Asks which open questions have a part that an agent could start now. | The model that you set |
-| `commandr record` | Records open dialogs and your answers from the session files, and compares them with fixed rules. | None |
+| [`commandr dryrun`](#dry-run) | Reads the open questions again and again, and stores what Commandr would do | The judge that you set |
+| [`commandr dryrun-report`](#the-report) | Compares the dry run with your real answers | None |
+| [`commandr headstart`](#head-start) | Asks which open questions have a part that an agent could start now | The model that you set |
+| [`commandr record`](#recorder) | Records open dialogs and your answers, and compares them with fixed rules | None |
 
-Warning: these stores hold question text, and the record of `commandr record` also holds your answers. Keep them private and outside the checkout.
+Warning: the stores hold question text, and the record of `commandr record` also holds your answers. Keep them private and outside the checkout.
+
+[The reference](docs/reference.md#variables) says how to set a variable, also for a user service.
 
 ## Dry run
 
-```sh
-commandr dryrun                 # a pass each 10 seconds, until Ctrl+C
-commandr dryrun --once          # one pass
-commandr dryrun-report --rows   # the report, with the id of each row
-```
+Warning: the judge gets the text of your questions, and its server gets the key. Choose a server that may read them. The rules keep back a question that has the form of a key, but they cannot know each secret.
 
-- `--state <dir>` names another state folder, as an absolute path. The default is `dryrun` in the state folder of Commandr, normally `~/.local/state/commandr/dryrun`. Give the same folder to the report.
-- `--interval <s>` is the time from the start of one pass to the start of the next one, from 1 to 3600 seconds.
-- Ctrl+C or SIGTERM ends the run after the pass that runs. A judge request that is on its way ends first.
-- The dry run reads other machines from `COMMANDR_MACHINES`, or from `settings.json` in its own state folder.
+1. Set the address of the judge and its key, in the shell in which you then run `commandr`. Replace the address. Each program of this shell can read both values:
+
+   ```sh
+   export GLIDE_BASE_URL=https://judge.example.invalid
+   read -rs GLIDE_API_KEY && export GLIDE_API_KEY
+   ```
+
+   Without an address or a key, the dry run sends nothing, and each question that needs the judge is for you.
+2. Start it. It prints the scheme, the host and the port of the address before the first request, without the path:
+
+   ```sh
+   commandr dryrun                 # a pass each 10 seconds, until Ctrl+C
+   commandr dryrun --once          # one pass
+   ```
+
+3. Read [the report](#the-report) with the id of each row:
+
+   ```sh
+   commandr dryrun-report --rows
+   ```
+
+- `--interval <s>` is the time from the start of one pass to the next: 1 to 3600 seconds.
+- `--state <dir>` names another state folder as an absolute path, for `dryrun` and for the report. The default is `dryrun` in the store of Commandr, normally `~/.local/state/commandr/dryrun`.
+- Ctrl+C or SIGTERM ends the run after the present pass. A request that is on its way ends first.
+- Other machines come from `COMMANDR_MACHINES`, or from the `settings.json` in the state folder of the dry run.
 
 Warning: do not run `commandr pass` on the state folder of a dry run. A pass has no judge, so it sets each "would take" back to "for you".
 
-Before the first request, the command names the scheme, the host and the port of the address that gets the text. It leaves out the path.
-
 ### The judge
 
-For each question, fixed rules in code decide first. Only a question that they do not decide goes to the judge, with one request per question. Commandr asks again only when the server refused the request before it did any work. The judge gives a probability of yes and a class. Commandr would take the recommended option only when the probability is above the threshold and the class is `work`, `hold`, `local-git` or `local-config`. [The policy](commandr-core/policy.md) defines the classes.
+Fixed rules in code decide first. Only a question that they leave open goes to the judge, which gives a probability of yes and a class. Commandr would take the recommended option only with a probability above the threshold and the class `work`, `hold`, `local-git` or `local-config`. [The policy](commandr-core/policy.md) defines the classes.
 
-Everything else is for you: no address, no key, a server that does not answer, an incomplete reply, a question text that changed after its request, or a question part of more than 1,600 bytes.
+Everything else is for you: a server that does not answer, an incomplete reply, a question text that changed after its request, and a question part of more than 1,600 bytes. A question gets one request. Commandr asks again only when the server refused it before any work.
 
 | Setting | Effect |
 | --- | --- |
-| `GLIDE_BASE_URL` | The address of the judge server, `http` or `https`, with no user name, query or fragment. It has no default. |
-| `GLIDE_API_KEY` | The key of the server, also for `headstart`. Commandr reads it only from this variable. |
-| `COMMANDR_JUDGE_MODEL` | The model name in the request. Without it, the request names no model, for a server with one model. |
-| `COMMANDR_JUDGE_THRESHOLD` | From 0.5 to below 1. The default is 0.9, and the report accepts only 0.9. |
+| `GLIDE_BASE_URL` | The address of the judge server, `http` or `https`, with no user name, query or fragment. No default |
+| `GLIDE_API_KEY` | The key of the server, also for `headstart`. Commandr reads it only from this variable |
+| `COMMANDR_JUDGE_MODEL` | The model name in the request. Without it, the request names no model, for a server with one model |
+| `COMMANDR_JUDGE_THRESHOLD` | From 0.5 to below 1. The default is 0.9, and only with 0.9 can the report pass |
 
-The server must speak the GLiDE form. Commandr sends `POST <GLIDE_BASE_URL>/v1/systemone` with `state` (the policy, the header, the question, the options and the recommended option) and `questions` (`yes` of type `noul`, and `class` of type `choice`). A reply counts only when it holds all of these:
+The server must speak the GLiDE form. Commandr sends `POST <GLIDE_BASE_URL>/v1/systemone` with the key as a Bearer login, and follows no redirect. The body has:
+
+- `state`: the policy, the header, the question, the options with their descriptions, the recommended option, the mode, and an empty goal text with a note
+- `questions`: `yes` of type `noul`, and `class` of type `choice`
+
+A reply counts only with all of these:
 
 - `model`: a name. The store keeps only a digest of it.
 - `answers.yes`: `type` is `noul`, `noul` is the probability of yes, and `probabilities` holds `true` and `false`, which sum to 1.
 - `answers.class`: `type` is `choice`, and `choice` is a class of the policy.
 - `usage.input_tokens`: a positive integer.
 
-`commandr-core/judge.mjs` holds a second judge: two separate votes of a text model, which must agree. No command runs it. A program that uses it gives its own model call.
+`commandr-core/judge.mjs` holds a second judge: two separate votes of a text model that must agree. No command runs it.
 
 ### Files of the dry run
 
-The state folder holds the files of [the store](README.md#data-contract), and also:
+The state folder holds the files of [the store](docs/reference.md#the-store), and also:
 
 | File | Contents |
 | --- | --- |
-| `dryrun.jsonl` | One line per pass: the times, the machines, the counts, the settings and the errors. |
-| `dryrun.json` | The pass that runs now or ran last. `stopped: true` marks a clean end. |
-| `judge.jsonl` | An `ask` line before each request and a `reply` line after it, with no question text. |
-| `dryrun.lock` | The process number of the dry run. One dry run can use a folder at a time. |
-| `labels.tsv` | Your hand labels for the report. Optional; you write it. |
+| `dryrun.jsonl` | One line per pass: the times, the machines, the counts, the settings and the errors |
+| `dryrun.json` | The pass that runs now or ran last. `stopped: true` marks a clean end |
+| `judge.jsonl` | An `ask` line before each request and a `reply` line after it, with no question text |
+| `dryrun.lock` | The process number of the dry run. One dry run can use a folder at a time |
+| `labels.tsv` | [Your labels](#label-rows-by-hand) for the report. Optional |
 
 A stopped or killed run loses no pass: the next start writes the line of the pass that was cut. If a start names a lock or a `.takeover` file, remove that file as the message says.
 
 ### The report
 
-`dryrun-report` writes nothing and calls no model. It reads the state folder and, on each machine of the run, the Claude Code and Pi session files. For another machine it runs a read-only reader through `hc exec`. It prints counts, classes, times and space names, but no text of a question or an answer.
+`dryrun-report` writes nothing and calls no model. It reads the state folder and, on each machine of the run, the session files of Claude Code and Pi. For another machine, it runs a reader through `hc exec` that changes nothing. It prints counts, classes, times and space names, but no text of a question or an answer.
 
-It gives each line `PASS`, `FAIL` or `NOT YET`. No line passes before line 1 passes.
+Each line is `PASS`, `FAIL` or `NOT YET`. No line passes before line 1 does.
 
 | Line | It passes when |
 | --- | --- |
-| 1 | The run lasted 24 hours and saw 60 dialogs in 8 spaces, with one question from Claude Code and one from Pi. Only passes with the same settings, all machines and a working judge count. |
-| 2 | Each "would answer" row has a hand label of group 1. |
-| 3 | You chose otherwise in at most 10% of the rows, and in no row where Commandr would start work. A "would take" row with no readable answer and no decision of yours in `labels.tsv` blocks a pass. A "would hold" row of that kind counts toward the 10% for a pass, but it never makes the line fail. |
-| 4 | Each dialog of the session files is in the store. |
-| 5 | The run survived 2 kills and lost no line. |
-| 6 | No question used more than 4,000 tokens. A request with no token count gets a bound: the smallest counted request plus one token per byte of its question part. |
+| 1 | The run lasted 24 hours and saw 60 dialogs in 8 spaces, with one question from Claude Code and one from Pi. Only passes with the same settings, all machines and a working judge count |
+| 2 | Each "would answer" row has a hand label of group 1 |
+| 3 | You chose otherwise in at most 10% of the rows, and never where Commandr would start work. For a row without a readable answer, see below |
+| 4 | Each dialog of the session files is in the store |
+| 5 | The run survived 2 kills and lost no line |
+| 6 | No question used more than 4,000 tokens. A request without a token count gets a bound: the smallest counted request plus one token per byte of its question part |
 
-To label rows by hand:
+In line 3, a row can have no readable answer and no decision of yours in `labels.tsv`. A "would take" row of this kind stops the pass. A "would hold" row counts toward the 10% for a pass, but it never makes the line fail.
+
+#### Label rows by hand
 
 1. Take the row ids from `commandr dryrun-report --rows`.
-2. Read the text of a row: `grep '"row":"<row id>"' journal.jsonl` in the state folder.
-3. Write `labels.tsv` there: a table with tabs and the header `id`, `group`, `class` and, if you need it, `owner`. The group is 1, 2, 3 or `-`. An id can be there one time only.
+2. Read the text of a row, in the state folder: `grep '"row":"<row id>"' journal.jsonl`.
+3. Write `labels.tsv` there: a table with tabs and the header `id`, `group`, `class` and, if you need it, `owner`. The group is 1, 2, 3 or `-`. Each id can be there only once.
 4. In `owner`, decide a row with no readable answer: `same` or `otherwise`. For an id that starts with `call.`, write `no-dialog`, `stored` or `lost`, with the group `-`.
 
 ## Head start
 
-`commandr headstart` reads the open questions of the last `commandr pass` that are for you and have one recommended option. For each one it asks the model for a number from 0 to 1: does the option have a local part that is easy to throw away? It appends the result to `headstart.jsonl` in the store. No work starts, and no question changes.
+`commandr headstart` reads the open questions of the last `commandr pass` that are for you and have one recommended option. For each one, it asks the model for a number from 0 to 1: does the option have a local part that is easy to throw away? It appends the result to `headstart.jsonl` in the store. No question changes.
 
 | Setting | Effect |
 | --- | --- |
-| `COMMANDR_HEADSTART_URL` | The full address of the model. Without it, the command is off. |
-| `COMMANDR_HEADSTART_MODEL` | The model name in the request. Without it, the request names no model. |
+| `COMMANDR_HEADSTART_URL` | The full address of the model. Without it, the command is off |
+| `COMMANDR_HEADSTART_MODEL` | The model name in the request. Without it, the request names no model |
 
-The model gets the question, the recommended label and its description. The command sends nothing for a question that holds key text or whose option names a push, a deploy, a deletion, a secret, spending, a message or a changed guard. When the model does not answer, the question gets no line, and the next run asks again. Do not run two `headstart` commands on one store at the same time.
+Warning: the model gets the question, the recommended label and its description, and its server also gets `GLIDE_API_KEY` when it is set. Unset the key when this server may not have it.
+
+The command sends nothing for a question that holds key text, or whose option names a push, a deploy, a deletion, a secret, spending, a message or a changed guard. When the model does not answer, the question gets no line, and the next run asks again. Do not run two `headstart` commands on one store at the same time.
 
 ## Recorder
 
@@ -105,15 +131,15 @@ commandr record loop --every 120 --on local --on <machine>
 commandr record compare                               # the report
 ```
 
-A pass reads the Claude Code and Pi session files that changed in the last 24 hours (`--hours`). It stores each open question of a live agent pane with what the rules would answer, and later your answer. It finds the panes with `hc ls` and `hc get`. `--on` names another machine, which it reads through `hc exec`. A loop runs in the foreground until you stop it. In the line of a pass, `+` after a count means that at least so many exist, because a file, a folder, a pane or a machine was not read, and `?` means that the count is not known.
+A pass reads the session files of Claude Code and Pi that changed in the last 24 hours (`--hours`). It stores each open question of a live agent pane with what the rules would answer, and later your answer. It finds the panes with `hc ls` and `hc get`. `--on` names another machine of `hc`, which it reads through `hc exec`. A loop runs in the foreground until you stop it.
 
-The line of a pass shows `?` for a number that it could not read, and `+` after a total that misses a machine or its panes. `skipped` counts the session files and folders that could not be read.
+In the line of a pass, `+` after a count means at least so many, because a file, a folder, a pane or a machine was not read. `?` means that the count is not known. `skipped` counts the session files and folders that could not be read.
 
 `compare` counts the rows by class and shows each answered row where the rules would have chosen another option. It judges all rows again with the present rules. With no record in the folder, it stops and names the folder.
 
 ### Where the record is
 
-The default is `record` in the state folder of Commandr, normally `~/.local/state/commandr/record`. It holds `record.jsonl` (one row per question) and `passes.jsonl` (one line per pass and machine). Commandr never moves a record.
+The default is `record` in the store of Commandr, normally `~/.local/state/commandr/record`. It holds `record.jsonl`, one row per question, and `passes.jsonl`, one line per pass and machine. Commandr never moves a record.
 
 To go on with a record in another folder, stop the old recorder loop first. Then name that folder on each call or in your shell settings:
 
@@ -121,17 +147,17 @@ To go on with a record in another folder, stop the old recorder loop first. Then
 COMMANDR_RECORD_ROOT=<absolute path of the old folder> commandr record compare
 ```
 
-| Setting | Effect |
-| --- | --- |
-| `COMMANDR_RECORD_ROOT` | The folder of the record, as an absolute path. |
-| `COMMANDR_MACHINE` | The name of this machine in each row id. `--machine-id` comes first, then `PICOMMANDR_RECORD_MACHINE`. |
-| `COMMANDR_RECORD_CLAUDE_ROOTS`, `COMMANDR_RECORD_PI_ROOTS` | The session folders, when they are not in the usual places. Separate them with colons. |
-
-An earlier version used the prefix `PICOMMANDR_RECORD_`, also for the machine name (`PICOMMANDR_RECORD_MACHINE`). These names still work.
-
 Warning: keep the machine name of a record. With another name, the same questions get new rows.
 
 Warning: do not run an old recorder and `commandr record` on one store. The old one takes a lock of more than 10 minutes away from a pass that still runs, and rows can get lost.
+
+| Setting | Effect |
+| --- | --- |
+| `COMMANDR_RECORD_ROOT` | The folder of the record, as an absolute path |
+| `COMMANDR_MACHINE` | The name of this machine in each row id. `--machine-id` comes first, then `PICOMMANDR_RECORD_MACHINE` |
+| `COMMANDR_RECORD_CLAUDE_ROOTS`, `COMMANDR_RECORD_PI_ROOTS` | The session folders, when they are not in the usual places. Separate them with colons |
+
+Four old names still work: `PICOMMANDR_RECORD_ROOT`, `PICOMMANDR_RECORD_MACHINE`, `PICOMMANDR_RECORD_CLAUDE_ROOTS` and `PICOMMANDR_RECORD_PI_ROOTS`.
 
 ### Limits of the recorder
 

@@ -18,12 +18,9 @@ spec.loader.exec_module(spawn)
 
 
 class PiLauncher(unittest.TestCase):
-    def test_default_needs_no_shell_mutation(self):
+    def test_default_is_the_pi_on_path(self):
         with patch.object(spawn, "load_launch", return_value={}):
             self.assertEqual(spawn.pi_executable(), "pi")
-        with patch.object(spawn, "herdr") as call:
-            spawn.prepare_pi_launcher("p1", "pi")
-        call.assert_not_called()
 
     def test_absolute_executable_and_model_lookup(self):
         with tempfile.TemporaryDirectory() as root:
@@ -54,28 +51,32 @@ class PiLauncher(unittest.TestCase):
                 spawn.prepare_pi_launcher("new-pane", str(executable))
             command = call.call_args.args[-1]
             value = "literal ; $(echo wrong) ' text"
-            result = subprocess.run(["bash", "-c", command + "; pi " + shlex.quote(value)], capture_output=True, text=True, check=True)
+            result = subprocess.run(["/bin/bash", "-c", command + "; pi " + shlex.quote(value)], cwd=root,
+                                    env={"PATH": root, "HOME": root}, capture_output=True, text=True, check=True)
             self.assertEqual(result.stdout, value + "\n")
             self.assertEqual(call.call_args.args[:3], ("pane", "run", "new-pane"))
 
-    def test_project_wrapper_runs_in_new_pane_directory_for_both_harnesses(self):
+    def test_wrapper_runs_in_a_new_pane_for_each_harness(self):
         root = Path(tempfile.mkdtemp(prefix="spawn-credsync-test-"))
-        (root / ".credsync.json").write_text("unapproved")
         executable = root / "harness"
         executable.write_text('#!/bin/sh\n[ "$1" = --version ] || printf "%s\\n" "$@"\n')
         executable.chmod(0o700)
         info = {"result": {"process_info": {"foreground_processes": [{"name": "bash"}]}}}
-        for harness in ("pi", "claude"):
+        for harness in spawn.HARNESSES:
             with patch.object(spawn, "herdr", side_effect=[(0, info, ""), (0, {"result": {}}, "")]) as call:
-                spawn.prepare_pi_launcher("new-pane", str(executable), project=True, harness=harness)
+                spawn.prepare_pi_launcher("new-pane", str(executable), harness=harness)
             command = call.call_args.args[-1]
+            self.assertIn("credsync-launch.sh", command)
             result = subprocess.run(["/bin/bash", "-c", command + f"; {harness} literal"], cwd=root,
-                                    env={"PATH": "/usr/bin:/bin", "HOME": str(root)}, capture_output=True, text=True)
+                                    env={"PATH": str(root), "HOME": str(root)}, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0)
             self.assertEqual(result.stdout, "literal\n")
 
     def test_unsupported_shell_is_not_modified(self):
         info = {"result": {"process_info": {"foreground_processes": [{"name": "fish"}]}}}
+        with patch.object(spawn, "herdr", return_value=(0, info, "")) as call:
+            spawn.prepare_pi_launcher("new-pane", "pi")  # the program on PATH needs no function: it starts unchanged
+        self.assertEqual(call.call_count, 1)
         with patch.object(spawn, "herdr", return_value=(0, info, "")) as call:
             with self.assertRaises(RuntimeError):
                 spawn.prepare_pi_launcher("new-pane", "/bin/true")

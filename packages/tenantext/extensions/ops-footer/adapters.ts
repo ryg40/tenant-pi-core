@@ -22,14 +22,16 @@ export function count(value: unknown): number | undefined {
   const n = number(value, 1_000_000);
   return n !== undefined && Number.isInteger(n) ? n : undefined;
 }
+// The name of a number of tokens. ACCOUNT_TOKEN is none: COUNT must follow TOKEN.
+const TOKEN_NUMBER = /TOKENS(?![A-Z])|TOKEN_?(?:BUDGET|LIMIT|COUNT|THRESHOLD)(?![A-Z])/i;
 /** Only display labels, never arbitrary status bodies, URLs, or credential locations. */
 export function safeText(value: unknown): string {
   if (typeof value !== "string") return "n/a";
   if (/(?:bearer\s|sk-|eyJ|access.?token|refresh.?token|api.?key|authorization|auth\.json|credentials|\.ssh|\.aws)/i.test(value)) return "[redacted]";
   for (const [key, secret] of Object.entries(process.env)) {
-    // Only digits in a TOKEN variable are a count of tokens (MAX_THINKING_TOKENS), not a secret: they hide nothing.
+    // Only digits under a name that says a number of tokens (MAX_THINKING_TOKENS, TOKEN_BUDGET) are no secret: they hide nothing.
     if (secret && secret.length >= 4 && value.includes(secret) &&
-      (/SECRET|PASSWORD|API_KEY|AUTHORIZATION/i.test(key) || /TOKEN/i.test(key) && /\D/.test(secret))) return "[redacted]";
+      (/SECRET|PASSWORD|API_KEY|AUTHORIZATION/i.test(key) || /TOKEN/i.test(key) && (/\D/.test(secret) || !TOKEN_NUMBER.test(key)))) return "[redacted]";
   }
   return value.replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, "").slice(0, 256);
 }
@@ -189,8 +191,10 @@ export function currentGoogle(snapshot: LimitsSnapshot | undefined, now: number)
   return { ...snapshot, accounts: [{ ...account, windows: [{ ...window, amount: `${window.amount} (${minutes}m old)` }] }] };
 }
 
+/** A line of `withheldTokens` (copilot-usage/detect.ts), one for each variable: at most four hosts of 253 characters and the text, longer than `safeText` allows. */
+const WITHHELD = /^Not sent to [\w .,:"{}/-]{1,1600}$/;
 /** Copilot quota as one `Copilot` account after the Codex accounts. `absent` or a malformed value clears the meter. */
-export function copilotStatus(value: unknown, now = Date.now(), lifetimeFloor = 0): (LimitsSnapshot & { source?: string; plan?: string }) | undefined {
+export function copilotStatus(value: unknown, now = Date.now(), lifetimeFloor = 0): (LimitsSnapshot & { source?: string; plan?: string; withheld?: string[] }) | undefined {
   const v = record(value);
   if (!v || !Array.isArray(v.windows) || (v.state !== "ok" && v.state !== "error")) return;
   const typed = value as CopilotStatusSnapshot;
@@ -201,15 +205,19 @@ export function copilotStatus(value: unknown, now = Date.now(), lifetimeFloor = 
     if (!w || !["premium", "chat", "compl"].includes(String(w.label))) continue;
     const percent = number(w.remainingPercent, 100);
     if (percent === undefined) { windows.push({ name: String(w.label), unavailable: true }); continue; }
-    windows.push({ name: String(w.label), percent, unavailable: false, resetsAt: resetEpoch(w.resetsAt), remaining: number(w.remaining), entitlement: number(w.entitlement) });
+    // `remaining` is below 0 when more than the entitlement is used; `number()` would drop it and with it the used count.
+    const remaining = Number.isFinite(w.remaining) ? w.remaining as number : undefined;
+    windows.push({ name: String(w.label), percent, unavailable: false, resetsAt: resetEpoch(w.resetsAt), remaining, entitlement: number(w.entitlement) });
     if (percent <= 10 && severity === "ok") severity = "warning";
   }
-  // A plan whose every quota is unlimited has nothing to meter.
-  if (severity !== "error" && !windows.length) return;
+  const lines = Array.isArray(v.withheld) ? v.withheld.filter((line): line is string => typeof line === "string" && WITHHELD.test(line)).slice(0, 3) : [];
+  // No window: every quota is unlimited, or GitHub reported none. `/copilot-usage` says which. The report still needs the lines.
+  const quota = severity === "error" || windows.length > 0;
+  if (!quota && !lines.length) return;
   const source = typeof v.source === "string" && /^[a-z-]{1,16}$/.test(v.source) ? v.source : undefined;
   const plan = typeof v.plan === "string" && /^[a-z_]{1,40}$/.test(v.plan) ? v.plan : undefined;
-  return { state: severity, summary: severity, accounts: [{ label: "Copilot", order: 1000, state: v.state === "error" ? "error" : "ok", windows }],
-    route: { state: "unknown" }, source, plan, ...times(v, now, MAX_QUOTA_LIFETIME_MS, lifetimeFloor) };
+  return { state: severity, summary: severity, accounts: quota ? [{ label: "Copilot", order: 1000, state: v.state === "error" ? "error" : "ok", windows }] : [],
+    route: { state: "unknown" }, source, plan, withheld: lines.length ? lines : undefined, ...times(v, now, MAX_QUOTA_LIFETIME_MS, lifetimeFloor) };
 }
 /** Mirrors the plan values of the Anthropic extension. Any other value never crosses the boundary. */
 const ANTHROPIC_PLANS = new Set(["free", "pro", "max", "team", "enterprise"]);

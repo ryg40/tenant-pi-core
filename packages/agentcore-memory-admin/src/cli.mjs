@@ -127,7 +127,8 @@ async function run(command, values, deps, clients) {
   } else if (command === "provision" || command === "rotate") {
     if (!values.person) throw usage(`${command} needs --person <actorId>`);
     const rendered = renderPerson(registry, values.person, options);
-    checkLimit(rendered);
+    // `rotate` writes no policy: the size must not stop the renewal of a lost or stolen key.
+    if (command === "provision") checkLimit(rendered);
     if (!apply) {
       out(`${command} plan for ${rendered.actorId}:`);
       (command === "provision" ? provisionPlan(rendered) : rotatePlan(rendered)).forEach((line, index) => out(`${index + 1}. ${line}`));

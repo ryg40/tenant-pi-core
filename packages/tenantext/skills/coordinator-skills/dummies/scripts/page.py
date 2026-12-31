@@ -7,10 +7,15 @@ that `info/exclude` of the shared Git directory has the line `/.local/DUMMIES.md
 that Git ignores the path. A file that Git tracks stops the write.
 Outside a Git repository the log is
 `<XDG_CONFIG_HOME or ~/.config>/dummies-skill/logs/<project>/DUMMIES.md`.
-Only the user can read the file (mode 0600). The script uses no network.
+Only the user can read the file (mode 0600). The script uses no network, with one
+exception: when the user turned the share on for the checkout (`share.py on`), `add`
+also sends the new entry to a private Forgejo repository in at most 15 seconds, and
+`recent` also shows the entries of the other computers. A failed send changes neither
+the entry nor the exit code of `add`: the entry waits for the next `add`, and a line
+`share: ...` gives the cause.
 
 Usage: page.py add    --summary TEXT [--again] [options] < BODY
-       page.py recent [--entries N] [--lines N] [options]
+       page.py recent [--entries N] [--lines N | --full] [options]
        page.py check  [options]
 
     add      add one entry directly below the entries heading. The body comes from
@@ -18,7 +23,9 @@ Usage: page.py add    --summary TEXT [--again] [options] < BODY
              it is absent. It reads the file back and proves that each older entry is
              unchanged. One session writes at a time: another one waits
     recent   print the summary input: the newest entry, and the label lines of each
-             older one that say what is important, what is open and what is next
+             older one that say what is important, what is open and what is next.
+             --entries N shows N entries (default 3). --full shows the complete text
+             of each of them
     check    check the log against the contract
 
 Options: --project SLUG    the name of the project, only outside a Git repository.
@@ -58,8 +65,8 @@ import time
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from dummies_lib import (EDITION_HARNESSES, LOG_IN_REPOSITORY, Stop, detect_harness, edition_harness, git,  # noqa: E402
-                         harness_options, herdr_agent, home, local_log_path, log_state, main_checkout, short, slug,
-                         write_text)
+                         harness_options, herdr_agent, home, local_log_path, log_state, main_checkout, share_row,
+                         short, slug, write_text)
 
 SKILL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEMPLATE = os.path.join(SKILL_DIR, "page-template.md")
@@ -181,6 +188,31 @@ CREDENTIALS = (
 
 # --- the file ---------------------------------------------------------------------
 
+@contextlib.contextmanager
+def locked(path, what):
+    """One writer of a file at a time. Another one waits, at most LOCK_SECONDS."""
+    try:
+        handle = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    except OSError as error:
+        raise Stop(3, f"the lock of {what} is not writable: {type(error).__name__}. Nothing is written.") from None
+    try:
+        end = time.monotonic() + LOCK_SECONDS
+        while True:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() > end:
+                    raise Stop(3, f"another session holds {what} for more than {LOCK_SECONDS} seconds: "
+                                  f"{short(path)}. Nothing is written.") from None
+                time.sleep(0.05)
+            except OSError as error:
+                raise Stop(3, f"{what} cannot be locked: {type(error).__name__}. Nothing is written.") from None
+        yield
+    finally:
+        os.close(handle)
+
+
 class Log:
     """The log file of this call. `root` and `common` are the main checkout and the shared Git directory, or None."""
 
@@ -232,25 +264,10 @@ class Log:
                 os.makedirs(directory, mode=0o700, exist_ok=True)
                 os.chmod(directory, 0o700)
                 path = os.path.join(directory, ".lock")
-            handle = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
         except OSError as error:
             raise Stop(3, f"the lock of the log is not writable: {type(error).__name__}. Nothing is written.") from None
-        try:
-            end = time.monotonic() + LOCK_SECONDS
-            while True:
-                try:
-                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    break
-                except BlockingIOError:
-                    if time.monotonic() > end:
-                        raise Stop(3, f"another session holds the log for more than {LOCK_SECONDS} seconds: "
-                                      f"{short(path)}. Nothing is written.") from None
-                    time.sleep(0.05)
-                except OSError as error:
-                    raise Stop(3, f"the log cannot be locked: {type(error).__name__}. Nothing is written.") from None
+        with locked(path, "the log"):
             yield
-        finally:
-            os.close(handle)
 
     def keep_out_of_commits(self):
         """Stop unless Git ignores the file. `info/exclude` always gets the line of the path, once: a rule in the
@@ -349,7 +366,7 @@ class Entry:
         self.match = HEADING.fullmatch(self.heading)
         record = next((RECORD.fullmatch(line.strip()) for line in text.split("\n")[1:6] if RECORD.fullmatch(line.strip())),
                       None)
-        self.session = record.group("session") if record else None
+        self.record, self.session = record, record.group("session") if record else None
 
     def moment(self):
         """The time of the heading as a number for a comparison, or None."""
@@ -671,6 +688,14 @@ def prove(before, after, entry):
         raise Stop(9, "the new entry is not above the older entries, or an older text changed")
 
 
+def share_module(log):
+    """The module share.py when the share is on for this checkout, else None. With the share off, nothing loads it."""
+    if not log.root or not share_row(log.root, log.common):
+        return None
+    import share
+    return share
+
+
 def command_add(args):
     # The switch of the user comes first: with the log off, add needs no log file and no session data.
     if log_state() == "off":
@@ -728,30 +753,70 @@ def command_add(args):
             raise Stop(9, f"the write to {log.name} is not proven: the file does not give the written text back.")
     print(f"added: {log.name} | {heading[4:].split(' | ')[0]} | Agent: {facts['agent']} | Model: {facts['model']} "
           f"({facts['source']}) | older entries unchanged: {len(before.entries)}")
-    say_next("give the user the `added:` line.")
+    # The entry is safe now. No fault of the share changes the result of the command.
+    sys.stdout.flush()
+    line = None
+    try:
+        share = share_module(log)
+        if share:
+            line = share.send_new(log)[0]
+            if line == share.SENT:
+                print(line)
+                line = None
+    except Stop as stop:
+        line = f"share: not used: {stop}"
+    except Exception as error:
+        line = f"share: not sent: {type(error).__name__}"
+    if line:
+        print(line)
+        say_next("give the user the `added:` line and the `share:` line. The entry is in the log: do not add it again.")
+    else:
+        say_next("give the user the `added:` line.")
 
 
 def command_recent(args):
-    log = Log(args.project)
-    page = log.load()
-    print(f"log: {log.name} | zone: {page.fields.get('timezone', 'not set')} | entries: {len(page.entries)}")
+    log, notes = Log(args.project), []
+    try:
+        share = share_module(log)
+    except Stop as stop:
+        share, notes = None, [f"share: not used: {stop}"]
+    page = Page(log.read() or "") if share else log.load()
+    rows, count = [(entry, None) for entry in page.entries], f"entries: {len(page.entries)}"
+    if share:
+        try:
+            rows, notes, _ = share.merged(log, page)
+            count = f"entries in this file: {len(page.entries)} | entries of all computers: {len(rows)}"
+        except (OSError, Stop) as error:  # A folder of the copies that cannot be used does not hide the local log.
+            notes = [f"share: not used: {error if isinstance(error, Stop) else type(error).__name__}"]
+    print(f"log: {log.name} | zone: {page.fields.get('timezone', 'not set')} | {count}")
+    if notes:
+        print("\n".join(notes))
     print("The log gives the last checked state, not a live status. Check a fact that can change before you act on it.")
-    for number, entry in enumerate(page.entries[:max(1, args.entries)]):
-        print()
+    shown = rows[:max(1, args.entries)]
+    for number, (entry, computer) in enumerate(shown):
+        print(f"\nComputer: {computer}" if computer else "")
         lines = entry.text.split("\n")
-        if number == 0:
+        if args.full:
+            print(entry.text)
+        elif number == 0:
             print("\n".join(lines[:args.lines]))
             if len(lines) > args.lines:
-                print(f"[more lines of this entry in the log: {len(lines) - args.lines}]")
+                left = len(lines) - args.lines
+                # The file has no entry of another computer: with the share on, the line names the option instead.
+                print(f"[more lines of this entry: {left}. --full shows them]" if share else
+                      f"[more lines of this entry in the log: {left}]")
         else:
             print(lines[0])
             # The new form gives three lines. The old form has no `Open` label: it gives two lines.
             print("\n".join(line for line in entry.labels()
                             if line.startswith(("**Important:**", "**Open:**", "**Relevance:**", "**Next:**"))))
-    if not page.entries:
+    if share and len(shown) > 1 and not args.full:
+        print("\n[only the label lines of each entry after the first one. --full shows the complete text]")
+    left = len(rows) - len(shown)
+    if not rows:
         print("\nThe log has no entry.")
-    elif len(page.entries) > args.entries:
-        print(f"\n[older entries in the log: {len(page.entries) - args.entries}]")
+    elif left:
+        print(f"\n[older entries that are not shown: {left}. --entries {len(rows)} shows them]")
 
 
 def command_check(args):
@@ -781,6 +846,7 @@ def main(argv=None):
     one = commands.add_parser("recent", parents=[shared])
     one.add_argument("--entries", type=int, default=3)
     one.add_argument("--lines", type=int, default=60)
+    one.add_argument("--full", action="store_true")
     commands.add_parser("check", parents=[shared])
     try:
         args = parser.parse_args(argv)

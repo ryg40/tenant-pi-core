@@ -1,6 +1,9 @@
 # The report syntax, for programs
 
-This file is for programs that read a dummies report, and for their authors. A session that writes a report does not need it: `COMPACT.md` and `DETAILED.md` hold each rule for the writer. The kit has two readers: report.ts of the next-prompt extension, and the Travelr job of servr.
+This file is for programs that read a dummies report, and for their authors. A session that writes a report does not need it: `COMPACT.md` and `DETAILED.md` hold each rule for the writer. The kit has two readers:
+
+- report.ts of the next-prompt extension. It takes the syntax from the text alone, not from the `format` value of the state file. `acceptedText` builds the draft, which has at most 100 characters.
+- The Travelr job of servr. It gives the same class, a report or no report, by the same rules, but no actions and no warning check. The two can differ for a format character that only one of the Unicode versions of Node and Python knows.
 
 ## Compact report syntax 2
 

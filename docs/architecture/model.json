@@ -770,7 +770,7 @@
   {
    "id": "runtime",
    "label": "Models & services",
-   "summary": "Choose one model route per request; the first three rows are alternatives. The other rows are optional service clients, not mandatory steps in inference. Every endpoint needs separate configuration and verification.",
+   "summary": "Choose one model route per request; the first three rows are alternatives. The other rows are service clients, not mandatory steps in inference. The core install loads the usage meters, and Pi asks for updates by itself; the rest is optional. Every endpoint needs separate configuration and verification.",
    "groups": [
     {
      "id": "r-clients",
@@ -822,7 +822,7 @@
      "id": "r-codex",
      "group": "r-clients",
      "label": "C. Gateway client",
-     "sub": "Optional codex-accounts",
+     "sub": "Optional route of codex-accounts",
      "kind": "comp-tenantext",
      "summary": "This optional route reads TENANTEXT_LITELLM_BASE_URL and TENANTEXT_LITELLM_API_KEY from its process environment. The gateway key is not the native provider login. The supported route uses an HTTPS endpoint ending in /v1.",
      "doc": "docs/guides/providers.md",
@@ -855,13 +855,22 @@
      "id": "r-usage",
      "group": "r-clients",
      "label": "Usage and decision clients",
-     "sub": "Optional Tenantext behavior",
+     "sub": "Core meters; optional decision call",
      "kind": "comp-tenantext",
-     "summary": "Enabled usage modules and doctor can send account tokens to provider usage endpoints. A configured context-meter nextMoveUrl can receive session counters and the last 300 characters of the user message. Its default URL is empty.",
-     "doc": "docs/guides/modules.md",
+     "summary": "The core install loads the usage meters. By themselves, they send the tokens of the logins that they find to provider usage endpoints; without a login they send nothing. The doctor does so on a command. A configured context-meter nextMoveUrl can receive session counters and the last 300 characters of the user message. Its default URL is empty.",
+     "doc": "docs/guides/privacy.md",
      "files": [
       "docs/packages.md"
      ]
+    },
+    {
+     "id": "r-pi",
+     "group": "r-clients",
+     "label": "Pi itself",
+     "sub": "Updates, model lists, search tools",
+     "kind": "comp-core",
+     "summary": "At each start of its terminal interface, Pi asks pi.dev for the newest version, and the npm registry or a Git server for updates of packages without a fixed version. It asks pi.dev for model lists, also in RPC mode, and OpenRouter, a Radius gateway or a llama.cpp server with the login that you set. It downloads fd and ripgrep from GitHub when they are missing. Start Pi with --offline to stop these requests.",
+     "doc": "docs/guides/privacy.md"
     },
     {
      "id": "r-provider",
@@ -932,11 +941,24 @@
      "label": "Usage / decision endpoints",
      "sub": "Quota requests; optional prompt suffix",
      "kind": "service",
-     "summary": "Provider usage endpoints can receive an existing account credential. A separately configured decision server receives the counters and prompt suffix described by context-meter. These are not model-route dependencies.",
+     "summary": "The usage endpoint of a provider receives the token of an existing login from the core meters. A separately configured decision server receives the counters and prompt suffix described by context-meter. These are not model-route dependencies.",
      "doc": "docs/packages.md",
      "tags": [
-      "optional",
+      "core meters",
       "configuration-dependent"
+     ]
+    },
+    {
+     "id": "r-pi-endpoint",
+     "group": "r-services",
+     "label": "Update and download servers",
+     "sub": "pi.dev, npm registry, GitHub",
+     "kind": "service",
+     "summary": "pi.dev and the npm registry receive the version of Pi and your system, or the names of installed packages without a fixed version. GitHub serves fd and ripgrep. A question for a model list goes to pi.dev, openrouter.ai, or the address of your Radius gateway or llama.cpp server. No prompt and no conversation goes out.",
+     "doc": "docs/guides/privacy.md",
+     "tags": [
+      "core",
+      "not verified here"
      ]
     }
    ],
@@ -1045,7 +1067,7 @@
      "from": "r-usage",
      "to": "r-usage-endpoint",
      "label": "usage / configured call",
-     "style": "optional",
+     "style": "flow",
      "points": [
       [
        340,
@@ -1059,6 +1081,26 @@
      "labelAt": [
       495.0,
       782
+     ]
+    },
+    {
+     "from": "r-pi",
+     "to": "r-pi-endpoint",
+     "label": "updates / model lists",
+     "style": "flow",
+     "points": [
+      [
+       340,
+       926
+      ],
+      [
+       650,
+       926
+      ]
+     ],
+     "labelAt": [
+      495.0,
+      914
      ]
     }
    ]
@@ -1116,7 +1158,7 @@
      "label": "OpenViking client",
      "sub": "Optional; remote memory",
      "kind": "comp-memory",
-     "summary": "The enabled client asks for memories before user prompts and can send session turns to its server. Tool-result output is included only with captureToolResults true. Credentials and identity come from external configuration, not this kit.",
+     "summary": "The enabled client asks for memories before user prompts and can send session turns to its server. Tool-result output goes there only with captureToolResults or sealSecrets true. Credentials and identity come from external configuration, not this kit.",
      "doc": "docs/memory-modules.md",
      "files": [
       "packages/openviking-pi/README.md"
@@ -1197,7 +1239,7 @@
      "label": "AWS AgentCore Memory",
      "sub": "Recall queries; confirmed proposals",
      "kind": "service",
-     "summary": "AWS stores the records and returns matches from the namespaces of the person's policy. A recall sends the prompt as the query. A propose call writes one confirmed text to the proposals namespace of the person; a maintainer of the project reviews it. No capture path exists. The owner tool packages/agentcore-memory-admin renders the IAM policy of each person. Live AWS behavior remains unverified.",
+     "summary": "AWS stores the records and returns matches from the namespaces of the person's policy. A recall sends the prompt as the query. A propose call writes one confirmed text to the proposals namespace of the person; a maintainer of the project reviews it. No capture path exists. The owner tool packages/agentcore-memory-admin renders the IAM policy of each person. docs/shared-memory-live-proof.md says what is proven on AWS.",
      "doc": "packages/agentcore-pi/README.md",
      "files": [
       "docs/shared-memory-security.md",
@@ -1358,7 +1400,7 @@
   {
    "id": "components",
    "label": "Module catalog",
-   "summary": "Available modules, not a detected installation. Core is required; every other module is optional. Manifest status and source checks are not proof of a working client. Select a card for inputs, consent, dependencies and gaps.",
+   "summary": "Available modules, not a detected installation. Each install loads core, the tenantext components and the question extension; every other module is optional. Manifest status and source checks are not proof of a working client. Select a card for inputs, consent, dependencies and gaps.",
    "groups": [
     {
      "id": "g-c-core",
@@ -1449,7 +1491,7 @@
      "group": "g-c-core",
      "label": "core",
      "kind": "comp-core",
-     "summary": "Pi itself at the pin. The only component that is always on. Each other component requires it.",
+     "summary": "Pi itself at the pin. The only component that is always on. Each other component requires it. Pi itself asks for updates and model lists, for some model lists with your key or login.",
      "inputs": "target.agentDir",
      "consent": "none",
      "doc": "docs/guides/modules.md"
@@ -1474,7 +1516,7 @@
      "group": "g-c-tenantext",
      "label": "tenantext",
      "kind": "comp-tenantext",
-     "summary": "The base Tenantext extension of the in-tree package.",
+     "summary": "The base Tenantext extension of the in-tree package. When servr is on PATH, a session start also runs Travelr, which sends parts of sessions unchanged for five minutes, even open ones, to a model with the Pi login (docs/guides/privacy-services.md).",
      "inputs": "none",
      "consent": "none",
      "files": [
@@ -1483,7 +1525,8 @@
      "doc": "docs/packages.md",
      "tags": [
       "not a detected installation"
-     ]
+     ],
+     "sub": "in each install"
     },
     {
      "id": "codex-accounts",
@@ -1491,17 +1534,19 @@
      "group": "g-c-tenantext",
      "label": "codex-accounts",
      "kind": "comp-tenantext",
-     "summary": "Optional gateway routing client. Native provider login and direct inference work without this module. The supported kit gateway configuration uses an environment key, not the native login.",
-     "inputs": "modelRoutes.gateway {auth: env}, endpoints.codex-accounts, env.codex-accounts",
+     "summary": "Reads the quota of each Codex login and sends its access token and account ID to the usage address at chatgpt.com. Only the gateway route for model requests is optional: native provider login and direct inference work without it. The supported gateway configuration uses an environment key, not the native login.",
+     "inputs": "the Codex logins of Pi and the token files of its settings; for the gateway: modelRoutes.gateway {auth: env}, endpoints.codex-accounts, env.codex-accounts",
      "consent": "none",
      "files": [
+      "packages/tenantext/extensions/codex-accounts/limits.ts",
       "packages/tenantext/extensions/codex-accounts/routing.ts",
       "packages/tenantext/extensions/codex-accounts/settings.ts"
      ],
-     "doc": "docs/guides/providers.md",
+     "doc": "docs/guides/privacy-meters.md",
      "tags": [
       "not a detected installation"
-     ]
+     ],
+     "sub": "in each install"
     },
     {
      "id": "context-window",
@@ -1515,7 +1560,8 @@
      "doc": "docs/guides/modules.md",
      "tags": [
       "not a detected installation"
-     ]
+     ],
+     "sub": "in each install"
     },
     {
      "id": "context-meter",
@@ -1523,13 +1569,14 @@
      "group": "g-c-tenantext",
      "label": "context-meter",
      "kind": "comp-tenantext",
-     "summary": "Shows the context use of the session. ops-footer needs it.",
+     "summary": "Shows the context use of the session. ops-footer needs it. With nextMoveUrl set, it or ops-footer can send the end of your last message there after a run with decisions on, with the key that you name.",
      "inputs": "none",
      "consent": "none",
      "doc": "docs/guides/modules.md",
      "tags": [
       "not a detected installation"
-     ]
+     ],
+     "sub": "in each install"
     },
     {
      "id": "end-turn-dialog",
@@ -1543,7 +1590,8 @@
      "doc": "docs/guides/modules.md",
      "tags": [
       "not a detected installation"
-     ]
+     ],
+     "sub": "in each install"
     },
     {
      "id": "goal",
@@ -1557,7 +1605,8 @@
      "doc": "docs/guides/modules.md",
      "tags": [
       "not a detected installation"
-     ]
+     ],
+     "sub": "in each install"
     },
     {
      "id": "next-prompt",
@@ -1571,7 +1620,8 @@
      "doc": "packages/tenantext/docs/next-prompt.md",
      "tags": [
       "not a detected installation"
-     ]
+     ],
+     "sub": "in each install"
     },
     {
      "id": "command-rules",
@@ -1585,7 +1635,8 @@
      "doc": "docs/guides/modules.md",
      "tags": [
       "not a detected installation"
-     ]
+     ],
+     "sub": "in each install"
     },
     {
      "id": "settled-compact",
@@ -1599,7 +1650,8 @@
      "doc": "docs/guides/modules.md",
      "tags": [
       "not a detected installation"
-     ]
+     ],
+     "sub": "in each install"
     },
     {
      "id": "report-colors",
@@ -1613,7 +1665,8 @@
      "doc": "docs/guides/modules.md",
      "tags": [
       "not a detected installation"
-     ]
+     ],
+     "sub": "in each install"
     },
     {
      "id": "hide-huggingface",
@@ -1627,7 +1680,8 @@
      "doc": "docs/guides/modules.md",
      "tags": [
       "not a detected installation"
-     ]
+     ],
+     "sub": "in each install"
     },
     {
      "id": "bench-meter",
@@ -1641,7 +1695,8 @@
      "doc": "packages/tenantext/docs/bench-meter.md",
      "tags": [
       "not a detected installation"
-     ]
+     ],
+     "sub": "in each install"
     },
     {
      "id": "cross-session-recall",
@@ -1655,7 +1710,8 @@
      "doc": "packages/tenantext/docs/cross-session-recall.md",
      "tags": [
       "not a detected installation"
-     ]
+     ],
+     "sub": "in each install"
     },
     {
      "id": "ops-footer",
@@ -1663,13 +1719,14 @@
      "group": "g-c-tenantext",
      "label": "ops-footer",
      "kind": "comp-tenantext",
-     "summary": "A footer with usage readings and health checks. It receives the readings of the usage components.",
+     "summary": "A footer with usage readings and health checks. It receives the readings of the usage components. It runs okknow, which sends its login to your OpenKnowledge server. With openrouterUsage auto, it sends your OpenRouter key to openrouter.ai.",
      "inputs": "context-meter enabled",
      "consent": "none",
      "doc": "docs/guides/modules.md",
      "tags": [
       "not a detected installation"
-     ]
+     ],
+     "sub": "in each install"
     },
     {
      "id": "copilot-usage",
@@ -1677,13 +1734,14 @@
      "group": "g-c-tenantext",
      "label": "copilot-usage",
      "kind": "comp-tenantext",
-     "summary": "Reads the Copilot quota. It reads login files and environment tokens of the account and sends one to the usage endpoint.",
+     "summary": "Reads the Copilot quota. It reads login files and environment tokens of the account and sends them to the usage endpoint one after the other, until one is accepted or a request fails for another reason than the login. The token of a variable goes only to github.com, or to the host that the setting tokenHosts names for it.",
      "inputs": "none",
      "consent": "none",
      "doc": "docs/guides/modules.md",
      "tags": [
       "not a detected installation"
-     ]
+     ],
+     "sub": "in each install"
     },
     {
      "id": "google-ultra-usage",
@@ -1697,7 +1755,8 @@
      "doc": "docs/guides/modules.md",
      "tags": [
       "not a detected installation"
-     ]
+     ],
+     "sub": "in each install"
     },
     {
      "id": "anthropic-usage",
@@ -1711,7 +1770,8 @@
      "doc": "docs/guides/modules.md",
      "tags": [
       "not a detected installation"
-     ]
+     ],
+     "sub": "in each install"
     },
     {
      "id": "doctor",
@@ -1719,13 +1779,14 @@
      "group": "g-c-tenantext",
      "label": "doctor",
      "kind": "comp-tenantext",
-     "summary": "Checks the setup of the Tenantext extensions and reports on the extensions that are not enabled.",
+     "summary": "On your command, checks the setup of the Tenantext extensions and reports on the extensions that are not enabled. It sends the login tokens of the Copilot and Anthropic meters to their usage endpoints, also when these extensions are off, but not when the mode of the meter is off.",
      "inputs": "none",
      "consent": "none",
      "doc": "docs/guides/modules.md",
      "tags": [
       "not a detected installation"
-     ]
+     ],
+     "sub": "in each install"
     },
     {
      "id": "resources",
@@ -1739,7 +1800,8 @@
      "doc": "docs/resources.md",
      "tags": [
       "not a detected installation"
-     ]
+     ],
+     "sub": "in each install"
     },
     {
      "id": "hermes",
@@ -1747,7 +1809,7 @@
      "group": "g-c-memory",
      "label": "hermes",
      "kind": "comp-memory",
-     "summary": "Local memory in the profile: hermes-memory-config.json and runtime memory files. It uses the native module better-sqlite3.",
+     "summary": "Local memory in the profile: hermes-memory-config.json and runtime memory files. It uses the native module better-sqlite3. With the package defaults, its reviews send session text to a model with its login.",
      "inputs": "memory.hermes; roles.memory when backgroundReview is true",
      "consent": "your agreement to local capture",
      "doc": "docs/memory-modules.md",
@@ -1761,9 +1823,9 @@
      "group": "g-c-memory",
      "label": "wiki",
      "kind": "comp-memory",
-     "summary": "LLM Wiki: profile settings and a personal vault outside the target. An existing vault is used as it is.",
+     "summary": "LLM Wiki: profile settings and a personal vault outside the target. An existing vault is used as it is. With embeddings on, page text, searches and the key go to embeddingBaseUrl, else OPENAI_BASE_URL, else api.openai.com.",
      "inputs": "memory.wiki",
-     "consent": "your agreement to local capture",
+     "consent": "your agreement to local capture and to remote embeddings",
      "doc": "docs/memory-modules.md",
      "tags": [
       "not a detected installation"
@@ -1775,7 +1837,7 @@
      "group": "g-c-memory",
      "label": "openviking",
      "kind": "comp-memory",
-     "summary": "The vendored OpenViking extension. It writes sessions and memories to a separately configured OpenViking server.",
+     "summary": "The vendored OpenViking extension. It writes sessions and memories to a separately configured OpenViking server. With a key set, each request has it.",
      "inputs": "memory.openviking; npm ci --ignore-scripts in packages/openviking-pi; a server",
      "consent": "your agreement to remote memory writes",
      "files": [
@@ -1813,7 +1875,7 @@
      "kind": "comp-memory",
      "summary": "Optional: the Pi tool memory_find and its skill from packages/memory-chain. One call searches the memory stores of the profile (OpenViking, Hermes, the personal LLM Wiki) and can rank the hits with a decision model on loopback. With install.sh --with memory-search, the kit adds the package to the profile. With agy too, agy gets the skill, its rule and the allow rule of its command.",
      "inputs": "the store tools of the openviking, hermes and wiki modules; optional private key file (~/.config/owner-popup/decider.key) or DECISION_API_KEY and a decision model on loopback",
-     "consent": "your agreement to the query going to your memory stores and to the decision model",
+     "consent": "your agreement to the query going to your memory stores and, with hit text, to the decision model",
      "files": [
       "packages/memory-chain/README.md",
       "packages/memory-chain/package.json"
@@ -1829,8 +1891,8 @@
      "group": "g-c-skills",
      "label": "coordinator-skills",
      "kind": "comp-skills",
-     "summary": "Skills for a coordinator: grilling, wayfinder, research, context-swarm, prototype, specs and tickets, review, several answers to one question, status, CI repair, merge conflicts, branch cleanup, prompt sharpening, and the analysis of repeated shell work and of your working preferences. They name host tools that the kit does not install.",
-     "inputs": "the issue tracker for to-spec, to-tickets and wayfinder",
+     "summary": "Skills for a coordinator: grilling, wayfinder, research, context-swarm, prototype, specs and tickets, review, several answers to one question, status, CI repair, merge conflicts, branch cleanup, prompt sharpening, documents for people, and the analysis of repeated shell work and of your working preferences. They name host tools that the kit does not install.",
+     "inputs": "the issue tracker for to-spec, to-tickets and wayfinder; for loop-on-ci and fix-ci, the login of gh or GITEA_TOKEN",
      "consent": "none",
      "files": [
       "packages/tenantext/skills/coordinator-skills/README.md"
@@ -1864,7 +1926,7 @@
      "label": "tracker-site",
      "kind": "comp-skills",
      "summary": "A skill that builds a tracker brief and site from the repository and its issue tracker.",
-     "inputs": "Python 3.11 and Git on PATH; PYTHONPATH set to packages/tenantext",
+     "inputs": "Python 3.11 and Git on PATH; PYTHONPATH set to packages/tenantext; the token of the issue tracker, and to publish the token of that server",
      "consent": "none",
      "doc": "docs/guides/modules.md",
      "tags": [
@@ -1891,8 +1953,8 @@
      "group": "g-c-skills",
      "label": "servr",
      "kind": "comp-skills",
-     "summary": "Optional: the servr skill and CLI: the one local web app on 127.0.0.1, with a root page and the sections Artifactr (/artifactr), Walkr (/walkr), Travelr (/travelr), Chatr (/chat, with the chat bridge of the Herdr app), Configuratr (/configuratr) and, with the memory module, Memory (/memory/). It passes the Walkr Compare page to the live Walkr server and the Memory section to the memory viewer, its child process. It has one event channel for a desktop app (/events/v2, with a token file), JSON reads under /api/v1/, and an optional static SvelteKit front-end app (packages/servr/app/) built outside the checkout by servr build and enabled per section through the config key appPages. The command servr off stops this server, the memory viewer and the live Walkr server; servr migrate copies the folders of an earlier kit version one time. With install.sh --with servr, the kit links the CLIs servr and artifactr and runs servr build --if-needed when Node 24 and npm are available; it asks nothing and writes no configuration. When ~/.claude exists, it also links the two skills there.",
-     "inputs": "Python 3 for the server and CLIs; Node 24 and npm for the optional servr app build; no token and no configuration",
+     "summary": "Optional: the servr skill and CLI: the one local web app on 127.0.0.1, with a root page and the sections Artifactr (/artifactr), Walkr (/walkr), Travelr (/travelr), Chatr (/chat, with the chat bridge of the Herdr app), Configuratr (/configuratr) and, with the memory module, Memory (/memory/). It passes the Walkr Compare page to the live Walkr server and the Memory section to the memory viewer, its child process. It has one event channel for a desktop app (/events/v2, with a token file), JSON reads under /api/v1/, and an optional static SvelteKit front-end app (packages/servr/app/) built outside the checkout by servr build and enabled per section through the config key appPages. The command servr off stops this server, the memory viewer and the live Walkr server; servr migrate copies the folders of an earlier kit version one time. With install.sh --with servr, the kit links the CLIs servr and artifactr and runs servr build --if-needed when Node 24 and npm are available; it asks nothing and writes no configuration. When ~/.claude exists, it also links the two skills there. Travelr sends parts of recent sessions, even open ones, to a model with the Pi login, and a set tracker token to its tracker (docs/guides/privacy-services.md).",
+     "inputs": "Python 3 for the server and CLIs; Node 24 and npm for the optional servr app build",
      "consent": "your agreement to a local web server of your account; its pages need a login with an admin key in your password system",
      "doc": "docs/guides/modules.md#servr",
      "tags": [
@@ -2041,7 +2103,8 @@
      "doc": "docs/herdr-setup.md",
      "tags": [
       "not a detected installation"
-     ]
+     ],
+     "sub": "in each install"
     },
     {
      "id": "commandr",
@@ -2049,7 +2112,7 @@
      "group": "g-c-herdr",
      "label": "commandr",
      "kind": "comp-herdr",
-     "summary": "Optional: a command to check the install, read open questions, and show the queue and status. Only a manual pass updates the store. Separate commands measure the simulated decisions: a dry run with a judge, a head start test and a recorder of dialogs and answers. The owner can also give standing orders that the coordinators read, here and over SSH on named machines. It also runs one heavy program at a time with a time limit. Two commands only read: watch waits for the next event in the spaces of the Herdr app, and fleet shows session sizes and quotas. Export writes this state into files for other programs, without question text. tell gives a request to the session that directs the coordinators, and order-space gives its order to one space; neither carries a word of the owner. Another command keeps dated copies of folders of another machine, which it only reads over SSH, and restores one into an empty folder. It answers no question. Installation starts no service or timer. Only dryrun and headstart call a model, at the address that the user sets.",
+     "summary": "Optional: a command to check the install, read open questions, and show the queue and status. Only a manual pass updates the store. Separate commands measure the simulated decisions: a dry run with a judge, a head start test and a recorder of dialogs and answers. The owner can also give standing orders that the coordinators read, here and over SSH on named machines. It also runs one heavy program at a time with a time limit. Two commands only read: watch waits for the next event in the spaces of the Herdr app, and fleet shows session sizes and quotas. Export writes this state into files for other programs, without question text. tell gives a request to the session that directs the coordinators, and order-space gives its order to one space; neither carries a word of the owner. Another command keeps dated copies of folders of another machine, which it only reads over SSH, and restores one into an empty folder. It answers no question. Installation starts no service or timer. Only dryrun and headstart call a model, at the address and with the key that the user sets.",
      "inputs": "Node 24, Herdr app question files, optionally hc for space names, the watch, remote reads, requests and space orders, the duty book of a space for order-space, the quota files of the status line, Claude Code and Pi session files for the recorder and the report, for the copy rsync and SSH to the other machine, and optionally a judge server and a head start model",
      "consent": "Select commandr explicitly. Run commandr pass only to keep a local copy of the questions. Set a model address and run dryrun or headstart only to send question text there. Set `copy` in the settings, and turn on its timer by hand, only to keep copies of another machine here.",
      "files": [
@@ -2081,7 +2144,7 @@
      "group": "g-c-herdr",
      "label": "agy",
      "kind": "comp-herdr",
-     "summary": "Optional: the kit parts for the agy command of Antigravity CLI. install.sh --with agy runs scripts/kit_agy.py: it links the plain language style rule, the kit rule, the kit skills, the command skills plain, ops-footer and bash-mode and (with herdr) the command skills handoff_coordinator, spawn_agent and free-review into ~/.gemini/config, sets the hooks.json key tenant-kit for the kit command rules and the bash-mode hook, writes the terminal sandbox rules of the skills herdr, dummies, okknow, heliumpublic, memory-search and agent-mail (with memory-search and agent-mail, also the rule of each) and the statusLine key of the ops-footer status line (with its record tenant-kit-statusline.json) and, with the OpenViking Claude Code plugin, the OpenViking hooks, MCP entry and allow rules. With mcp-codemode too, it writes the codemode MCP server of packages/agy-codemode (two tools: codemode_read with the allow rule mcp(codemode/codemode_read), and codemode, which agy asks for each time), its list file ~/.gemini/config/tenant-kit-codemode.json when absent and the record tenant-kit-codemode-entry.json of the entry, after npm ci in that package when node cannot load its two dependencies (when both load, no npm ci and no version check against the lock file). At run time the status line sends the usage requests of the active Pi profile (Codex, Claude, Copilot, agy /usage) and the health GET requests of its healthUrls in a detached background run; see docs/guides/privacy.md. --with all leaves it out.",
+     "summary": "Optional: the kit parts for the agy command of Antigravity CLI. install.sh --with agy runs scripts/kit_agy.py: it links the plain language style rule, the kit rule, the kit skills, the command skills plain, ops-footer and bash-mode and (with herdr) the command skills handoff_coordinator, spawn_agent and free-review into ~/.gemini/config, sets the hooks.json key tenant-kit for the kit command rules and the bash-mode hook, writes the terminal sandbox rules of the skills herdr, dummies, okknow, heliumpublic, memory-search and agent-mail (with memory-search and agent-mail, also the rule of each) and the statusLine key of the ops-footer status line (with its record tenant-kit-statusline.json) and, with the OpenViking Claude Code plugin, the OpenViking hooks, MCP entry and allow rules. With mcp-codemode too, it writes the codemode MCP server of packages/agy-codemode (two tools: codemode_read with the allow rule mcp(codemode/codemode_read), and codemode, which agy asks for each time), its list file ~/.gemini/config/tenant-kit-codemode.json when absent and the record tenant-kit-codemode-entry.json of the entry, after npm ci in that package when node cannot load its two dependencies (when both load, no npm ci and no version check against the lock file). At run time the status line sends the usage requests of the active Pi profile (Codex, Claude, Copilot, agy /usage), the health GET requests of its healthUrls and okknow doctor with its login in a detached background run; see docs/guides/privacy.md. --with all leaves it out.",
      "inputs": "a folder ~/.gemini/config (agy ran one time and the user signed in); node; the OpenViking Claude Code plugin for the memory part; with mcp-codemode, the mcp.json of the Pi profile and the npm registry when npm ci runs",
      "consent": "your agreement to the kit files in the agy user folder and, with the plugin, to the conversation of agy going to your OpenViking server",
      "doc": "docs/guides/modules.md#agy",

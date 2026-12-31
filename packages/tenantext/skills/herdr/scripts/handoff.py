@@ -14,8 +14,8 @@ Usage: handoff.py --file <handoff.md> [--harness claude|pi|agy] [--account 1|2|3
    give its name of the model table). A model table that is not valid fails too, and so does a name of the model table
    whose row has a harness that this kit edition does not start. A harness that this kit edition does not start
    (_common.EDITION_HARNESSES; the core edition starts pi only) fails in --harness, in --roles and as the harness of
-   the new coordinator, and so does --account there. A claude target fails
-   when Claude Code does not trust the start folder (check_target_trust). A failed check starts
+   the new coordinator, and so does --account there. Full edition: a claude target
+   fails when Claude Code does not trust the start folder (check_target_trust). A failed check starts
    nothing. --account applies only when the harness of the new coordinator is claude, or to a model table name.
 2. Appends the open task panes of the workspace to the handoff file. A rerun replaces that section.
    With --roles (the Role models choices of the owner, from role_set.py) it also writes the section
@@ -1581,8 +1581,8 @@ def linux_waiting(pid, pause=0.02):
 # `eval '<command>' [< /dev/null] && pwd -P >| <file>`, each step joined with &&. A setup step passes only in one of
 # these whole forms, as words after the quotes are read: a chain of the builtins shopt, setopt, unalias and unset with
 # options and names only and output to /dev/null, with `|| true`; or the exact guard of LD_LIBRARY_PATH below, which
-# loops only over the entries of that variable. Each other step, for example an export, a read, `&`, a loop or a
-# substitution, keeps the shell a job.
+# loops only over the entries of that variable. The last step before the eval can be the rm guard (CLAUDE_RM_GUARD).
+# Each other step, for example another export, a read, `&`, a loop or a substitution, keeps the shell a job.
 CLAUDE_LIBRARY_GUARD = (
     'case ":${LD_LIBRARY_PATH:-/}:" in *[:\\;[:cntrl:]][!/]*) __cc_lib_rest="${LD_LIBRARY_PATH}:"; __cc_li'
     'b_kept=; __cc_lib_drop=; while :; do case "$__cc_lib_rest" in \'\') break;; esac; __cc_lib_size=${#__c'
@@ -1602,6 +1602,18 @@ CLAUDE_STEPS = tuple(re.compile(pattern) for pattern in (
     rf"{_SETUP_GROUP}(?: \|\| (?:true|:|{_SETUP_GROUP}))*".replace(" ", "\0"),
     r"\{ eval ".replace(" ", "\0") + re.escape(CLAUDE_LIBRARY_GUARD) + r" 2 > /dev/null \|\| : ; \}".replace(" ", "\0"),
 ))
+# The rm guard of Claude Code 2.1.358, in raw text between the last `&&` step and the eval: it tries the script
+# <configuration>/rm-guard/<id>/rm one time as `rm -f` with no file, then puts its folder first on PATH. It is the one
+# setup step that runs a program. The shell waits for that program, so a child that is the guard is no child that runs
+# the command. PATH with that folder first changes no command of the wait (claude_guard_folder). The text is the one that
+# bash gets on Linux. The program also holds parts of a form with `case "$(\\builtin alias rm)"`; its whole text is not
+# known, so it keeps the shell a job.
+_GUARD_FOLDER = r"(?P=config)/rm-guard/(?P=id)"
+CLAUDE_RM_GUARD = re.compile(
+    r" && \{ \{ \\builtin test -x (?P<config>/[A-Za-z0-9_./@%+=,:-]+)/rm-guard/(?P<id>[0-9a-f]{32})/rm"
+    + re.escape(' && PATH="/bin:${PATH-}" ') + _GUARD_FOLDER
+    + re.escape(r"/rm -f >/dev/null && \builtin test -x /bin/sh && \builtin export PATH=") + _GUARD_FOLDER
+    + re.escape(r'"${PATH:+:$PATH}" && \builtin shopt -s checkhash; } 2>/dev/null || :; }') + r"\Z")
 
 
 CLAUDE_SNAPSHOT = re.compile(r"snapshot-(?:bash|zsh|sh)-[A-Za-z0-9-]+\.sh")
@@ -1659,7 +1671,7 @@ CLAUDE_EVAL = re.compile(r"&& eval ((?:'[^']*'|\"'\"|\\')+)(?: < /dev/null)? && 
 CLAUDE_EVAL_PART = re.compile(r"'([^']*)'|\"'\"|\\'")
 # The commands of the background form around the eval text (also inside the guard): a function of the snapshot with
 # one of these names replaces the builtin.
-CLAUDE_NAMES = {"eval", "pwd", "true", ":", "builtin", "unset", "unalias", "shopt", "setopt", "case"}
+CLAUDE_NAMES = {"eval", "pwd", "true", ":", "builtin", "unset", "unalias", "shopt", "setopt", "case", "test", "export"}
 SNAPSHOT_LIMIT = 8 << 20  # bytes: a larger snapshot is not read, and the form stays a job
 
 
@@ -1674,6 +1686,20 @@ def claude_snapshot(path):
         if os.path.realpath(os.path.dirname(path)) != os.path.realpath(folder):
             return False
         info = os.lstat(path)
+    except (OSError, ValueError):
+        return False
+    return stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid()
+
+
+def claude_guard_folder(folder):
+    """True when `folder`, the guard folder that the rm guard puts first on PATH, is a folder of this user and holds only
+    the regular file `rm` of this user. Then no command of a wait can come from it: none of them is `rm`
+    (LAUNCH_COMMANDS). Another file there, for example `python3` or `tail`, would replace a command of the wait."""
+    try:
+        info, names = os.lstat(folder), os.listdir(folder)
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or names != ["rm"]:
+            return False
+        info = os.lstat(os.path.join(folder, "rm"))
     except (OSError, ValueError):
         return False
     return stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid()
@@ -1707,11 +1733,18 @@ def unquoted_break(script):
 def claude_background_command(script):
     """The one command of the background form of Claude Code, else None. The first step sources the snapshot of
     Claude Code (claude_snapshot), and each later step before the eval is a known setup step (CLAUDE_STEPS, no
-    second source): these run only
-    builtins, so a child that runs the command shows that the shell has reached the eval. Raw text that the tokens
-    can hide (unquoted_break) gives None, and the tokens keep each `#`."""
-    if unquoted_break(script):
+    second source; the last one can be the rm guard, CLAUDE_RM_GUARD). These run only builtins and the guard `rm -f`,
+    and the shell waits for the guard. So a child that runs the command shows that the shell has reached the eval. Raw
+    text that the tokens can hide (unquoted_break) gives None, and the tokens keep each `#`."""
+    raw = CLAUDE_EVAL.search(script)
+    if unquoted_break(script) or not raw:
         return None
+    # The rm guard as raw text, its quotes included, directly before the eval. The tokens below check the rest.
+    guard = CLAUDE_RM_GUARD.search(script, 0, raw.start() - 1)
+    if guard:
+        if unquoted_break(script[:guard.start()]):
+            return None  # The text of the step stands inside quotes.
+        script = script[:guard.start()] + script[raw.start() - 1:]
     lexer = shlex.shlex(script, posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
     lexer.commenters = ""
@@ -1729,16 +1762,22 @@ def claude_background_command(script):
     steps = "\0".join(words[:-3]).split("\0&&\0")
     if not CLAUDE_SOURCE.fullmatch(steps[0]) or not claude_snapshot(steps[0].split("\0")[1]):
         return None
+    snapshot, folder = steps[0].split("\0")[1], None
+    if guard:  # The guard of the same configuration folder as the snapshot, in the same words.
+        folder = f"{guard['config']}/rm-guard/{guard['id']}"
+        if guard["config"] != os.path.dirname(os.path.dirname(snapshot)) or not claude_guard_folder(folder):
+            return None
     if not all(any(step.fullmatch(text) for step in CLAUDE_STEPS) for text in steps[1:]):
         return None
-    command, raw = words[-1], CLAUDE_EVAL.search(script)
+    command = words[-1]
     # The raw argument of eval: one literal word of single-quoted parts and quoted single quotes, the same text as the
     # token, and no `$` or backtick in it. Else the outer shell expands it first, and eval runs the result as code.
-    if (not raw or "".join("'" if part[1] is None else part[1] for part in CLAUDE_EVAL_PART.finditer(raw[1])) != command
+    if ("".join("'" if part[1] is None else part[1] for part in CLAUDE_EVAL_PART.finditer(raw[1])) != command
             or "$" in command or "`" in command):
         return None
     names = shell_words(command)
-    if names is None or snapshot_defines(steps[0].split("\0")[1], CLAUDE_NAMES | set(names)):
+    # Bash accepts a function whose name is a path, so the path of the guard counts as a name too.
+    if names is None or snapshot_defines(snapshot, CLAUDE_NAMES | set(names) | ({folder + "/rm"} if folder else set())):
         return None
     return command
 
@@ -3817,11 +3856,12 @@ def launch_target(opts, own_harness, app, me):
     return opts, coordinator, harness
 
 
-def check_target_trust(opts, harness, cwd):
+def check_target_trust(opts, harness, found, me):
     """Refuse (exit usage) a claude target whose start folder Claude Code does not trust, with the line of spawn.py. It
     changes nothing. spawn.py checks again at the launch, and it names each other cause that stops the resolution."""
     if harness != "claude":
-        return
+        return  # before the lookup of the start folder, which can ask Herdr
+    cwd = start_folder(found, me)
     import spawn  # spawn.py does not import this module
     saved, spawn.TABLE = spawn.TABLE, owner_table()
     try:
@@ -3943,7 +3983,7 @@ def transfer(opts, found, me, workspace, own_harness, saved, old_record, if_open
     # The options as the call gave them: the check runs again after the waits, on the choice and the table of then.
     asked, target_app = opts, dict(old_record, address=me) if on_core else None
     opts, coordinator, harness = launch_target(asked, own_harness, target_app, me)
-    check_target_trust(opts, harness, start_folder(found, me))
+    check_target_trust(opts, harness, found, me)
 
     # On herdr-core: inspect long commands of the own agent. Unsupported shell-parent sessions, gated outputs, or
     # failed watchdog preparation fall back to the bounded pre-transfer wait gate before spawning anything.
@@ -4034,7 +4074,7 @@ def transfer(opts, found, me, workspace, own_harness, saved, old_record, if_open
     try:
         lines = core_open_panes(workspace, me) if on_core else open_panes(workspace, me)
         opts, coordinator, harness = launch_target(asked, own_harness, target_app, me)
-        check_target_trust(opts, harness, start_folder(found, me))
+        check_target_trust(opts, harness, found, me)
         if opts["target_word"] and not coordinator:
             print("the handoff file carries no coordinator choice: the words of the owner name no model, so the model "
                   "comes from models.json or the harness.", flush=True)

@@ -15,10 +15,13 @@ export interface HandoffRow { text: string; tone: "dim" | "warning" }
 /** Rounded down, so a count below the limit never reads as the limit. A limit that is no multiple of 1000 needs exact numbers for that. */
 const short = (tokens: number, limit: number) => tokens < 1000 || limit % 1000 ? String(tokens) : `${Math.floor(tokens / 1000)}k`;
 
+/** The limit as the row and the mark of the context bar (extensions/context-meter/bar.ts) show it. */
+export const limitText = (limit: number) => short(limit, limit);
+
 /** The row text and its tone. A count that is not known yet gives only the limit; Pi reports 0 for a new session. */
 export function handoffRow(limit: number, tokens?: number | null): HandoffRow {
-  if (!tokens || !Number.isFinite(tokens)) return { text: `handoff at ${short(limit, limit)}`, tone: "dim" };
-  const numbers = `${short(tokens, limit)} / ${short(limit, limit)}`;
+  if (!tokens || !Number.isFinite(tokens)) return { text: `handoff at ${limitText(limit)}`, tone: "dim" };
+  const numbers = `${short(tokens, limit)} / ${limitText(limit)}`;
   if (tokens >= limit) return { text: `handoff due ${numbers}`, tone: "warning" };
   return { text: `handoff ${numbers}`, tone: tokens >= limit * NEAR ? "warning" : "dim" };
 }

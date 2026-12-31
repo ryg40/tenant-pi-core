@@ -15,7 +15,8 @@ import {
 } from '../src/lib/configuratr/drafts.ts';
 import { markdownRenderer, type MarkdownRenderer } from '../src/lib/configuratr/markdown.ts';
 import type { RequestOptions } from '../src/lib/client/http.ts';
-import { cellsOf, findCell, matrixGroups, withSavedEntry } from '../src/lib/configuratr/matrix.ts';
+import { isKnown, roleModels } from '../src/lib/configuratr/known.ts';
+import { cellsOf, findCell, matrixGroups, notKnown, withSavedEntry } from '../src/lib/configuratr/matrix.ts';
 
 type Sent = { url: string; body: unknown };
 
@@ -404,6 +405,31 @@ describe('Configuratr matrix', () => {
 		expect(sent[2].body).toEqual(BODY);
 		await page.save(THEME);
 		expect(sent[3].body).toEqual({ ...BODY, version: 'w'.repeat(64) });
+	});
+});
+
+describe('Configuratr known values', () => {
+	it('marks a provider or a model that is not in the list of its field, and no other', () => {
+		const known = [{ harness: 'pi', short: [], herdr: [], groups: [{ provider: 'one', models: ['a'] }, { provider: 'two', models: ['b/c'] }] }];
+		const marks = (defaultProvider: string | null, defaultModel: string, lists: ConfiguratrInventory['known'] = known) => {
+			const settings = INVENTORY.settings.map((file) => file.harness !== 'pi' ? file : {
+				...file,
+				keys: Object.entries({ defaultProvider, defaultModel }).filter(([, value]) => value !== null).map(([key, value]) => ({ key, value, explain: 'x-core' })),
+				controls: ['defaultProvider', 'defaultModel'].map((key) => ({ key, explain: 'x-core', kind: 'text' as const }))
+			});
+			const groups = matrixGroups({ ...INVENTORY, settings, known: lists });
+			return ['defaultProvider', 'defaultModel'].map((key) => notKnown(findCell(groups, `setting:pi:${key}`)!) !== '');
+		};
+		expect(marks('two', 'b/c')).toEqual([false, false]);
+		expect(marks('two', 'a')).toEqual([false, true]);
+		expect(marks('One', 'a')).toEqual([true, true]);
+		expect(marks(null, 'a')).toEqual([false, true]);
+		// Without a list the page knows nothing about a value.
+		expect(marks('three', 'z', [])).toEqual([false, false]);
+		// spawn.py refuses a model without its provider that two providers have.
+		const twice = roleModels({ ...known[0], groups: [...known[0].groups, { provider: 'three', models: ['a'] }] }, []);
+		expect(['a', 'three/a', 'c'].map((name) => isKnown(twice, name))).toEqual([false, true, true]);
+		expect(isKnown(roleModels({ ...known[0], groups: [{ provider: 'one', models: ['a', 'A'] }] }, []), 'one/a')).toBe(false);
 	});
 });
 

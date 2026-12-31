@@ -134,11 +134,17 @@ export default function crossSessionRecall(pi: ExtensionAPI): void {
     handler: async (_args, ctx) => {
       if (!store) return ctx.ui.notify("Cross-session recall is off", "warning");
       if (!ctx.hasUI || !(await ctx.ui.confirm("Clear recall history?", "Permanently delete every stored input?"))) return;
-      store.clear();
+      let clean: boolean;
+      try {
+        clean = store.clear();
+      } catch (error) {
+        return ctx.ui.notify(`Recall history not cleared, nothing was deleted: ${reason(error)}. Run /recall-clear again.`, "warning");
+      }
       // The same chain of factories builds a new editor, so the live Up/Down history is empty too.
       if (ctx.mode === "tui") ctx.ui.setEditorComponent(ctx.ui.getEditorComponent());
       ctx.ui.setStatus("recall", "0 recalled");
-      ctx.ui.notify("Recall history cleared", "info");
+      if (clean) ctx.ui.notify("Recall history cleared", "info");
+      else ctx.ui.notify("Recall history cleared, but pieces of the prompts can be left in the files, for example because another session used the store. Run /recall-clear again.", "warning");
     },
   });
 }

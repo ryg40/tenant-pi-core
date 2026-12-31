@@ -125,7 +125,7 @@ const allExpired = (s: LimitsSnapshot): boolean => s.accounts.length > 0 && s.ac
  */
 export function combinedLimits(data: DashboardSnapshot, now: number): LimitsSnapshot | undefined {
   const codex = data.limits;
-  const sources = [codex, data.anthropic, data.copilot, currentGoogle(data.google, now), data.antigravity, data.openrouter].filter((s): s is LimitsSnapshot => s !== undefined);
+  const sources = [codex, data.anthropic, data.copilot?.accounts.length ? data.copilot : undefined, currentGoogle(data.google, now), data.antigravity, data.openrouter].filter((s): s is LimitsSnapshot => s !== undefined);
   if (sources.length < 2) return sources[0];
   const base = sources[0];
   // A stale source with a non-expired row marks the group; an all-expired source never does.

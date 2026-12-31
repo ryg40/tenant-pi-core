@@ -14,11 +14,15 @@
 #   history --stdin    exact commit ids, one per line on standard input
 #   all                tree and history
 #   selftest           negative control: a synthetic token must give a finding
+#   ref-level <ref>... no scan: print "fail" when one of the refs is a release
+#                      ref, else "warn" (the pre-push hook uses this)
+#   local-list         no scan: exit 0 when the local deny list holds a pattern,
+#                      else say what is missing and exit 1 (the pre-push hook)
 #
 # A secret finding always fails. A host-value finding (scripts/host-values.deny,
 # the untracked .local/host-values.deny when it exists, scripts/host-values.regex)
 # fails at level "fail" and only prints at level "warn". The default level is
-# "fail" for the branch portable and for a tag portable/*; "warn" otherwise.
+# "fail" for a release ref (release_ref below); "warn" otherwise.
 # scripts/host-values.allow holds exact URLs. A deny-list finding on a line
 # that contains the pattern only inside these URLs is dropped. The allow list
 # applies after the deny lists and hides no secret and no address rule.
@@ -43,10 +47,27 @@
 #   BETTERLEAKS_BIN   name or path of the Betterleaks binary (default betterleaks)
 #   SCAN_REF          the ref that sets the default level, for example
 #                     refs/tags/portable/1 (default: the current branch and tags)
-#   SCAN_LOCAL_DENY   path of the local deny list (default: .local/host-values.deny
+#   SCAN_LOCAL_DENY   path of the local deny list, a regular file (default: .local/host-values.deny
 #                     of this checkout, or of the main checkout for a worktree)
 
 set -eu
+
+# release_ref <ref>: true for a ref that publishes the kit. This is the one list
+# of these refs; the pre-push hook asks with the mode ref-level.
+release_ref() {
+    case $1 in
+        refs/heads/portable|refs/tags/portable/*|refs/heads/portable-core|refs/heads/portable-core/*|refs/tags/core/*) return 0 ;;
+    esac
+    return 1
+}
+if [ "${1:-}" = ref-level ]; then
+    shift
+    for r in "$@"; do
+        if release_ref "$r"; then echo fail; exit 0; fi
+    done
+    echo warn
+    exit 0
+fi
 
 BETTERLEAKS_VERSION=1.9.0
 BETTERLEAKS_BIN=${BETTERLEAKS_BIN:-betterleaks}
@@ -92,8 +113,15 @@ sha256_stdin() {
     fi
 }
 
+# deny_patterns <file>: the patterns of a deny list, one on a line, without outer
+# blanks. Empty lines and comments are no pattern. _list_lines in
+# scripts/publish_check.py uses the same rule (ASCII blanks only).
+deny_patterns() {
+    LC_ALL=C sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^#/d' -e '/^$/d' "$1"
+}
+
 usage() {
-    echo "usage: $0 [--level warn|fail] tree|staged|history [<range>|--stdin]|all|selftest" >&2
+    echo "usage: $0 [--level warn|fail] tree|staged|history [<range>|--stdin]|all|selftest|ref-level <ref>...|local-list" >&2
     exit 2
 }
 die() {
@@ -116,6 +144,11 @@ mode=$1; shift
 arg=
 case $mode in
     tree|staged|all|selftest) [ $# -eq 0 ] || usage ;;
+    local-list)
+        [ $# -eq 0 ] || usage
+        if [ -f "$local_deny_file" ] && [ -n "$(deny_patterns "$local_deny_file" 2>/dev/null)" ]; then exit 0; fi
+        echo "scan: $local_deny_file is missing, not a regular file, not readable or holds no pattern; write each private name into it, one on a line" >&2
+        exit 1 ;;
     history) [ $# -le 1 ] || usage; arg=${1:-HEAD} ;;
     *) usage ;;
 esac
@@ -192,7 +225,8 @@ build_config() {
     : >"$work/allow"
     if [ -f "$allow_file" ]; then
         sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^#/d' -e '/^$/d' "$allow_file" >"$work/allow"
-        while IFS= read -r u; do
+        # `|| [ -n ... ]` in this loop and the next ones: a last line without a final newline counts too.
+        while IFS= read -r u || [ -n "$u" ]; do
             case $u in
                 *[\'\"\\]*|*[[:space:]]*) die "$ALLOW_REL: a URL contains a quote, a backslash or a blank" ;;
                 https://?*/?*) ;;
@@ -207,7 +241,7 @@ build_config() {
         # Exactly two tab-separated fields, both non-empty; a leading, double or trailing tab never matches later.
         awk -F '\t' 'NF != 2 || $1 == "" || $2 == "" { bad = 1 } END { exit bad }' "$work/allow-lines" ||
             die "$ALLOW_LINES_REL: each line is <path><TAB><sha256>"
-        while IFS='	' read -r lp lh; do
+        while IFS='	' read -r lp lh || [ -n "$lp" ]; do
             case $lp in
                 ''|/*|.|./*|*/.|*/./*|*[\'\"\\]*|*[[:space:]]*|..|../*|*/..|*/../*) die "$ALLOW_LINES_REL: a path is relative, has no . or .. segment, no quote, no backslash and no blank" ;;
             esac
@@ -226,7 +260,7 @@ build_config() {
     printf '\n# Generated from %s\n' "$REGEX_REL" >>"$work/config.toml"
     # One line for each rule: <name> <sample> <regex> (see the file).
     : >"$work/samples"
-    while read -r name sample re rest; do
+    while read -r name sample re rest || [ -n "$name" ]; do
         case $name in ''|'#'*) continue ;; esac
         [ -n "$re" ] && [ -z "$rest" ] || die "$REGEX_REL: rule $name needs three fields"
         case $name in *[!A-Za-z0-9-]*|local-*) die "$REGEX_REL: bad rule name $name" ;; esac
@@ -274,10 +308,8 @@ build_config() {
 add_deny() {
     printf '\n# Generated from %s\n' "$2" >>"$work/config.toml"
     n=0
-    # Strip leading and trailing blanks; skip comments and empty lines.
-    sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "$1" >"$work/deny"
-    while IFS= read -r p; do
-        case $p in ''|'#'*) continue ;; esac
+    deny_patterns "$1" >"$work/deny"
+    while IFS= read -r p || [ -n "$p" ]; do
         case $p in *[\'\"\\]*) die "$2: a pattern contains a quote or a backslash" ;; esac
         n=$((n + 1))
         re=$(printf '%s\n' "$p" | sed 's/[].*^$+?(){}|[]/\\&/g')
@@ -325,12 +357,14 @@ default_level() {
     if [ -n "${SCAN_REF:-}" ]; then
         refs=$SCAN_REF
     else
-        refs=$(git symbolic-ref -q --short HEAD 2>/dev/null || true)
-        refs="$refs $(git tag --points-at HEAD 2>/dev/null | tr '\n' ' ')"
+        refs=$(git symbolic-ref -q HEAD 2>/dev/null || true)
+        refs="$refs $(git tag --points-at HEAD 2>/dev/null | sed 's|^|refs/tags/|' | tr '\n' ' ')"
     fi
     for r in $refs; do
+        if release_ref "$r"; then echo fail; return; fi
+        # A short name in SCAN_REF, and a branch portable/*.
         case $r in
-            portable|refs/heads/portable|portable/*|refs/tags/portable/*) echo fail; return ;;
+            portable|portable/*|portable-core|portable-core/*|core/*|refs/heads/portable/*) echo fail; return ;;
         esac
     done
     echo warn
@@ -339,6 +373,8 @@ default_level() {
 # --- scans --------------------------------------------------------------------
 # Each scan appends "rule<TAB>file<TAB>line<TAB>commit" lines to $work/findings,
 # with file relative to the scanned root.
+# sh sees only the status of the last command of a pipe. So a command that reads
+# the repository or its copy writes to a file, and its failure ends the scan.
 
 # strip_prefix <prefix>: remove <prefix> from the file column.
 strip_prefix() {
@@ -355,9 +391,11 @@ map_meta() {
         { print }'
 }
 
-# hexdump_head: the first 264 bytes of stdin as " xx xx ...".
+# hexdump_head <file>: the first 264 bytes of the file as " xx xx ...".
+# It runs in $( ), where die ends only the subshell: the caller adds "|| exit 2".
 hexdump_head() {
-    od -An -tx1 -v -N 264 | tr '\n' ' ' | tr -s ' '
+    od -An -tx1 -v -N 264 <"$1" >"$work/head" || die "cannot read the first bytes of a file"
+    tr '\n' ' ' <"$work/head" | tr -s ' '
 }
 
 # classify: read "path<TAB>commit<TAB>hex" lines and write policy findings.
@@ -413,9 +451,12 @@ classify() {
 
 # classify_blobs <file>: <file> has "blob<TAB>path<TAB>commit" lines.
 classify_blobs() {
-    awk -F '\t' '!seen[$1]++ { print $1 }' "$1" | while IFS= read -r id; do
-        printf '%s\t%s\n' "$id" "$(git cat-file blob "$id" | hexdump_head)"
-    done >"$work/hex"
+    awk -F '\t' '!seen[$1]++ { print $1 }' "$1" >"$work/blob-ids" || die "cannot list the blobs"
+    while IFS= read -r id; do
+        git cat-file blob "$id" >"$work/blob" || die "git cannot read a blob"
+        head=$(hexdump_head "$work/blob") || exit 2
+        printf '%s\t%s\n' "$id" "$head"
+    done <"$work/blob-ids" >"$work/hex"
     awk -F '\t' -v OFS='\t' -v hexf="$work/hex" '
         BEGIN { while ((getline l < hexf) > 0) { split(l, a, "\t"); hex[a[1]] = a[2] } }
         { print $2, $3, hex[$1] }' "$1" | classify >>"$work/findings"
@@ -426,23 +467,32 @@ scan_tree() {
     rm -rf "$work/tree"
     mkdir -p "$work/tree/worktree" "$work/tree/index" "$work/tree/meta"
     # Tracked files as they are in the working tree (untracked and ignored files stay out).
+    # The lists and the archive are not in $work/tree, because Betterleaks reads it.
+    git ls-files -z >"$work/tracked" || die "git cannot list the tracked files"
     # shellcheck disable=SC2016 # the inner sh expands $f
-    git ls-files -z | xargs -0 sh -c \
-        'for f do { [ -e "$f" ] || [ -L "$f" ]; } && printf "%s\0" "$f"; done; :' sh |
-        tar --null -T - -cf - | tar -xf - -C "$work/tree/worktree"
+    xargs -0 sh -c \
+        'for f do if [ -e "$f" ] || [ -L "$f" ]; then printf "%s\0" "$f" || exit 1; fi; done' sh \
+        <"$work/tracked" >"$work/present" || die "cannot list the files of the working tree"
+    tar --null -T "$work/present" -cf - >"$work/tree.tar" || die "tar cannot read each tracked file"
+    tar -xf - -C "$work/tree/worktree" <"$work/tree.tar" || die "tar cannot unpack the tracked files"
+    rm -f "$work/tree.tar"
     # The staged content of each tracked file.
     git checkout-index --all --prefix="$work/tree/index/"
     # Betterleaks does not read a symlink. Replace each symlink with a file that
     # holds its target text, as the modes staged and history see it.
-    find "$work/tree/worktree" "$work/tree/index" -type l | while IFS= read -r l; do
+    find "$work/tree/worktree" "$work/tree/index" -type l >"$work/links" || die "cannot list the symlinks"
+    while IFS= read -r l; do
         t=$(readlink -- "$l")
         rm -f -- "$l"
         printf '%s\n' "$t" >"$l"
-    done
-    git ls-files -z | tr '\0' '\n' >"$work/tree/meta/names-tree"
-    (cd "$work/tree" && find worktree index -type f) | while IFS= read -r f; do
-        printf '%s\t\t%s\n' "${f#*/}" "$(hexdump_head <"$work/tree/$f")"
-    done | classify >>"$work/findings"
+    done <"$work/links"
+    tr '\0' '\n' <"$work/tracked" >"$work/tree/meta/names-tree"
+    (cd "$work/tree" && find worktree index -type f) >"$work/files" || die "cannot list the copied files"
+    while IFS= read -r f; do
+        head=$(hexdump_head "$work/tree/$f") || exit 2
+        printf '%s\t\t%s\n' "${f#*/}" "$head"
+    done <"$work/files" >"$work/heads"
+    classify <"$work/heads" >>"$work/findings"
     gl dir "$work/tree" >"$work/raw" || die "Betterleaks failed"
     strip_prefix "$work/tree/" <"$work/raw" | strip_prefix worktree/ | strip_prefix index/ |
         map_meta | sort -u >>"$work/findings"
@@ -451,18 +501,19 @@ scan_tree() {
 scan_staged() {
     require_repo
     # An empty index diff needs neither a content scan nor a name scan.
-    git diff --cached --raw --no-abbrev --no-renames >"$work/staged-diff" || die "cannot read staged diff"
+    git -c core.quotePath=false diff --cached --raw --no-abbrev --no-renames >"$work/staged-diff" ||
+        die "cannot read staged diff"
     [ -s "$work/staged-diff" ] || return 0
     gl git --pre-commit --staged "$git_dir" >>"$work/findings" || die "Betterleaks failed"
     # Only new staged blobs need classification. Disable rename detection so
     # a rename to a forbidden extension also checks the destination path.
-    git -c core.quotePath=false diff --cached --raw --no-abbrev --no-renames |
-        awk -F '\t' -v OFS='\t' '{ split($1, a, " ") }
-            a[5] != "D" && a[2] != "160000" { print a[4], $2, "" }' >"$work/blobs"
+    awk -F '\t' -v OFS='\t' '{ split($1, a, " ") }
+        a[5] != "D" && a[2] != "160000" { print a[4], $2, "" }' "$work/staged-diff" >"$work/blobs"
     classify_blobs "$work/blobs"
     rm -rf "$work/staged"
     mkdir -p "$work/staged/meta"
-    git diff --cached --name-only -z | tr '\0' '\n' >"$work/staged/meta/names-staged"
+    git diff --cached --name-only -z >"$work/staged-names" || die "cannot read the staged file names"
+    tr '\0' '\n' <"$work/staged-names" >"$work/staged/meta/names-staged"
     gl dir "$work/staged/meta" >"$work/raw" || die "Betterleaks failed"
     strip_prefix "$work/staged/" <"$work/raw" | map_meta >>"$work/findings"
 }

@@ -29,7 +29,8 @@ Usage: state.py [status|on|off] [--harness pi|claude|agy] [--autostart]
              no entry. The report and the outcome report stay. Default: on.
              Status shows the file of the log: `log: on (<path>)`. It is
              .local/DUMMIES.md of the main checkout, or outside a Git repository
-             a file in the config directory of the user
+             a file in the config directory of the user. When `share.py on` ran
+             for this checkout, the next part is `share: on (<repository>)`
     format compact|detailed
              set the form of the report for claude and pi: compact (COMPACT.md,
              the default) or detailed (DETAILED.md). It changes no instruction
@@ -54,8 +55,8 @@ import sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from dummies_lib import (EDITION_HARNESSES, FORMATS, HARNESSES, LOG_IN_REPOSITORY, Stop, detect_harness,  # noqa: E402
-                         edition_harness, harness_options, herdr_agent, home, local_log_path, main_checkout, short,
-                         state_path, write_text)
+                         edition_harness, harness_options, herdr_agent, home, local_log_path, main_checkout,
+                         share_row, short, state_path, write_text)
 
 ROLES = ("coordinator", "researcher", "scout", "worker", "reviewer")
 BEGIN = "<!-- dummies-autostart:begin -->"
@@ -352,13 +353,18 @@ def status_line(data, harness, path, agent, env=None):
     else:
         role_text = f"{role} (Herdr): a task session does not use dummies"
     present = "" if os.path.isfile(path) else " (absent)"
-    log = data.get("log", "on")
-    if log == "on":
-        try:
-            checkout = main_checkout()
+    log, share = data.get("log", "on"), ""
+    try:
+        checkout = main_checkout()
+        if log == "on":
             log = f"on ({short(os.path.join(checkout[0], LOG_IN_REPOSITORY) if checkout else local_log_path('<project>', env))})"
-        except Stop as stop:
-            log = f"on ({stop})"
+    except Stop as stop:
+        checkout, log = None, f"on ({stop})" if log == "on" else log
+    try:
+        row = share_row(*checkout, env) if checkout else None
+        share = f"share: on ({row['repository']}) | " if row else ""
+    except Stop as stop:
+        share = f"share: not used ({stop}) | "
     # A session of claude or pi shows the other one of the two, as before agy. An agy session shows both. A harness
     # that this kit edition lacks is not shown.
     shown = [one for one in HARNESSES if one != harness and (harness == "agy" or one != "agy")
@@ -366,7 +372,7 @@ def status_line(data, harness, path, agent, env=None):
     others = "".join(f"{one}: {data.get(one, 'off')} | " for one in shown)
     form = data.get("format", FORMATS[0])
     return (f"dummies: {data.get(harness, 'off')} for {harness} | {others}"
-            f"autostart: {autostart} | log: {log} | format: {form} | role: {role_text} | "
+            f"autostart: {autostart} | log: {log} | {share}format: {form} | role: {role_text} | "
             f"state file: {short(path)}{present}")
 
 

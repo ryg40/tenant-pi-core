@@ -19,9 +19,17 @@
         "free": "0 items"
       },
       "host_memory": {
+        "on": "monitor",
         "file": "/srv/status/memory.json",
         "reserve_gib": 16
       }
+    },
+    {
+      "name": "borrowed",
+      "on": "borrowed",
+      "reserve_gb": 8,
+      "clones": ["~/git"],
+      "open_until": "2026-01-31T12:00:00Z"
     }
   ]
 }

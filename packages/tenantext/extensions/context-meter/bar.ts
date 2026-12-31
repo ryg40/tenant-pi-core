@@ -1,4 +1,5 @@
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
+import { limitText } from "../../shared/handoff-row.ts";
 import { allocate, type ContextState } from "./snapshot.ts";
 
 /**
@@ -43,6 +44,8 @@ export interface BarInput {
   segments: Segment[];
   /** Columns that hold a threshold marker. */
   markers?: number[];
+  /** One mark of another shape, with a label in the free segment directly after it when a form fits there. */
+  point?: { at: number; forms: readonly string[] };
   /** Background overrides for the free segment, applied from `at` onward. */
   bands?: { at: number; bg: Rgb }[];
   /** Candidates from verbose to terse. The first that fits inside the free segment wins; otherwise the first that fits the bar. */
@@ -107,11 +110,23 @@ export function segmentBar(input: BarInput): string {
     const chosen = inFree ?? candidates.find(parts => partsWidth(parts) <= width);
     if (chosen) { overlayStart = width - partsWidth(chosen); writeParts(overlayStart, chosen); }
   }
+  const inFree = (c: number) => free !== undefined && c >= free.start && c < free.end;
+  // The point comes before the markers: on the same column it stands in place of the marker. The right text stays.
+  const point = input.point;
+  if (point && cells[point.at]?.filler) {
+    cells[point.at] = { ...cells[point.at], text: "◆", width: 1, filler: false, fg: inFree(point.at) ? ink.accent : ink.dark };
+  }
   // Markers first: a threshold stays visible even inside a used segment.
   for (const m of input.markers ?? []) {
     if (m < 0 || m >= width || !cells[m].filler) continue;
-    const inFree = free !== undefined && m >= free.start && m < free.end;
-    cells[m] = { ...cells[m], text: input.color ? "▏" : "│", width: 1, filler: false, fg: inFree ? ink.marker : ink.dark };
+    cells[m] = { ...cells[m], text: input.color ? "▏" : "│", width: 1, filler: false, fg: inFree(m) ? ink.marker : ink.dark };
+  }
+  if (point) {
+    // The label keeps one cell free on each side, so it never touches a marker or the right text.
+    let room = 0;
+    while (inFree(point.at + 1 + room) && cells[point.at + 1 + room].filler) room++;
+    const form = point.forms.find(f => visibleWidth(f) + 2 <= room);
+    if (form) writeParts(point.at + 2, [{ text: form, fg: ink.muted }]);
   }
   // Labels: the longest form that fits the block's largest run of filler cells, centered.
   // Colored blocks delineate themselves, so their labels sit tight like nano-context; the free block and
@@ -157,6 +172,10 @@ export function contextBar(state: ContextState, width: number, options: ContextB
   const counts = allocate(state.weights, width);
   const thresholds = [state.thresholds.prepare, state.thresholds.transition, state.thresholds.critical];
   const markers = thresholds.map(p => Math.min(width - 1, Math.floor(width * p / 100)));
+  // The handoff point of a coordinator, only inside the window.
+  const { handoff, window } = state;
+  const point = handoff !== undefined && window !== undefined && handoff < window
+    ? { at: Math.floor(width * handoff / window), forms: [`handoff ${limitText(handoff)}`, limitText(handoff)] } : undefined;
   const base = freeBase[state.stage];
   const bands = markers.map((at, i) => ({ at, bg: lift(base, 8 * (i + 1)) }));
   const keys = ["sys", "prompt", "assistant", "think", "tools", "free"] as const;
@@ -167,5 +186,5 @@ export function contextBar(state: ContextState, width: number, options: ContextB
     if (key === "free") return { cells, forms, bg: base, fg: ink.muted, free: true };
     return { cells, forms, bg: palette[key] };
   });
-  return segmentBar({ width, color: options.color, segments, markers, bands, rightText: options.rightText });
+  return segmentBar({ width, color: options.color, segments, markers, point, bands, rightText: options.rightText });
 }

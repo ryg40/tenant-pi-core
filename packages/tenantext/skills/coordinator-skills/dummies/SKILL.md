@@ -7,7 +7,7 @@ disable-model-invocation: true
 
 # dummies
 
-When `dummies` is on, a coordinator session reports its work in a form that teaches a junior developer, ends its work with an outcome report, and adds one entry to the human session log of the project, the local file `DUMMIES.md`. Set `D` to the absolute `scripts` directory beside this loaded `SKILL.md`.
+When `dummies` is on, a coordinator session reports its work in a form that teaches a junior developer, ends its work with an outcome report, and adds one entry to the human session log of the project, the local file `DUMMIES.md`. The user can share the log between computers with `share.py`: `LOG.md` beside this file says how. Set `D` to the absolute `scripts` directory beside this loaded `SKILL.md`.
 
 Run the state check first. `<word>` is `on`, `off` or `status` when the user gave that word after the skill name. Else it is `status`.
 

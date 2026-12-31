@@ -6,7 +6,7 @@
 //   - MCP tool `exec` with exactly `ls -l '<dir>'` or the one counting pipe below.
 //     The OK server itself allows only read commands; the adapter sends no other.
 //   - GET /api/document?docName=<name> for one page.
-// Access `files`: a read-only mount of the content directory, indexed in memory.
+// Access `files`: read access to the content folder, indexed in memory.
 //   Use it only when the owner accepts that it bypasses the OK server.
 //
 // Never the unauthenticated container port: it has no attribution.
@@ -59,7 +59,7 @@ function createFiles(cfg) {
     type: 'okknow',
     name: cfg.name,
     mode: 'live',
-    description: cfg.description ?? 'Pages of the OpenKnowledge base (read-only file mount).',
+    description: cfg.description ?? 'Pages of the OpenKnowledge base (read from the content folder).',
     index,
     check: async () => {
       if (!(await exists(cfg.path))) throw new SourceError('not_mounted', 'The OpenKnowledge content is not mounted.');

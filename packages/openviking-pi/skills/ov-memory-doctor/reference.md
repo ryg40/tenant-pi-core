@@ -14,7 +14,7 @@ Companion to SKILL.md: where things live, what the exact error strings mean, the
 | `~/.openviking/agent-integrations/<client>/` | The runtime the installer assembled for Cursor, TRAE, TRAE CN, ZCode, GitHub Copilot and Antigravity; CodeBuddy Code and Qoder CLI keep a local marketplace under it. |
 | `~/.openviking/hook-state/<client>/<session>.json` / `.lock` | Per-session hook state (capture cursor, recall and profile bookkeeping) and the lock serializing one session's hooks. |
 | `~/.openviking/logs/<client>-hooks.log` | JSONL hook + proxy log (`cc-hooks.log` for Claude Code); written only when `OPENVIKING_DEBUG=1` or `debug: true`. |
-| `~/.openviking/pending/` | Offline write queue (retryable failures only); drained at session start after `/health` passes. |
+| `~/.openviking/pending/` | Offline write queue (retryable failures only); drained at session start after `/health` passes. The tenant-pi kit uses one subfolder `to-<16 hex>` for each server address, account, user and auth mode, and sends only the subfolder of its connection. It never sends files directly in `pending/`. |
 
 ## Config resolution
 

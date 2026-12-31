@@ -1,96 +1,32 @@
 # Anthropic usage
 
-`extensions/anthropic-usage/` meters the Anthropic subscription quota in the operations footer. It needs no settings on a machine that has an active Pi `anthropic` OAuth login.
+This meter shows how much of your Anthropic subscription is left, as a `Claude` row in [the operations footer](ops-footer.md#quota-rows). It works without settings when Pi has an `anthropic` login of a subscription.
 
-The extension only reads. It never refreshes a token and never writes a credential file.
+The meter sends the access token of the login to Anthropic, and nothing else. It only reads: it renews no login and writes no login file. An API key has no such quota, so the meter does not use it.
 
-## Verification state
+## What you see
 
-| Fact | State |
+| Footer | Meaning |
 | --- | --- |
-| The payload shape of the usage endpoint (`five_hour`, `seven_day`, `seven_day_opus`, `seven_day_sonnet`, each with `utilization` and `resets_at`) | Observed in a live response of the endpoint. Not verified again through this extension |
-| Parsing, detection, the footer row, the report and the doctor check | Verified with fixture tests. The tests use an injected fetch and injected file readers |
-| A live request from this extension inside Pi | Not verified |
-| The extension loads in a profile of the kit | The `profile-load` step of the kit qualification loads it, with no session. Not verified in a session |
-| The Pi `anthropic` OAuth login as a source | Not verified live. The tests use a fixture credential |
-| The set of `subscriptionType` values | Not verified. The allow-list holds `free`, `pro`, `max`, `team` and `enterprise` |
+| `Claude [7d 41%]`, short `CL` | 41% of the weekly limit is left. `opus`, `sonnet` and `fable` are weekly limits of one model |
+| `⚠` in amber, `✗` in red | 25% or less, 10% or less is left. The chip shows when the limit renews |
+| `Claude ✗ error` | With `mode: on`: no login, or a failed request |
+| No row | No active login, `mode: off`, or a failed request without an earlier reading. `/anthropic-usage` shows the reason |
 
-## Request
-
-`GET https://api.anthropic.com/api/oauth/usage` with these headers:
-
-| Header | Value |
-| --- | --- |
-| `Authorization` | `Bearer <OAuth access token>` |
-| `anthropic-beta` | `oauth-2025-04-20` |
-| `Accept` | `application/json` |
-
-The request is read-only. It times out after 15 seconds. It follows no redirect. The extension does not read the body of an error response.
-
-| Response field | Meter |
-| --- | --- |
-| `five_hour` | `5h` window |
-| `seven_day` | `7d` window |
-| `seven_day_opus` | `opus` window, when the field is not null |
-| `seven_day_sonnet` | `sonnet` window, when the field is not null |
-| `limits` | Each entry adds a window that the keys above did not give. `kind` `session` is the `5h` window and `weekly_all` the `7d` window. An entry with `kind` `weekly_scoped` and a model name in `scope.model.display_name` takes the model name in lower case as its label, for example `fable`. `percent` is the percent used. The footer shows only the labels that it knows: `7d`, `opus`, `sonnet` and `fable` |
-| `utilization` | The percent used, 0 to 100. The meter shows `100 - utilization`, limited to 0 to 100 |
-| `resets_at` | The reset time. The extension converts it to a UTC time with milliseconds |
-
-The extension ignores every other field of the response. A window that is null, or that has no numeric `utilization`, is dropped. A response with no known window is not a reading.
-
-## Credential sources
-
-| Source id | Where |
-| --- | --- |
-| `pi` | The Pi stored credential for the provider `anthropic`, only when its type is `oauth` and it has `access` and `expires` |
-
-A credential is active only when all of these are true:
-
-- The token is a string of printable characters with no space.
-- The expiry time is a number.
-- The expiry time is later than the current time.
-
-An API-key credential has no subscription quota. The extension treats it as absent. A token past its expiry is absent. Pi refreshes its own login.
-
-The meter tries each active credential in the order of the table. HTTP 401 or 403 moves to the next one. Any other failure stops the walk.
-
-## States
-
-| State | Footer |
-| --- | --- |
-| A source gives a reading | A `Claude` row (short form `CL`) after the Codex accounts and before Copilot: `Claude [7d 41%]` |
-| No active credential, or `mode: off` | Nothing, and no request. An earlier reading is not reused |
-| An active credential, but the request fails or the response has no known window (`mode: auto`), with an earlier good reading | The row stays with the last good reading and no error chip. The snapshot state is `unknown`. This lasts until a window of that reading resets, or until the reading is 24 hours old |
-| The same failure with no earlier good reading, or after that limit | Nothing. `/anthropic-usage` shows the fixed error text |
-| A failed request with `mode: on`, or no active credential with `mode: on` | `Claude ✗ error` |
-| An account store slot that is not live, with an expired token and a fresh reading | The normal row of that reading, with no mark |
-| An account store slot that is not live, with an expired token and no fresh reading | The last reading with the dim mark `login expired`, up to one day, also with `mode: on`. With no reading, `Claude2 login expired`. Never `✗ error`. See [Claude accounts](claude-accounts.md#meters) for the rule |
-| A window at 25% or less / 10% or less | Amber `⚠` / red `✗` chip with its reset time |
-
-The plan comes from `subscriptionType` through the allow-list. It shows in `/anthropic-usage`, in the doctor line and in `/ops-footer report`. The footer row does not show the plan. The Pi login has no plan field, so that source reports no plan.
-
-## Refresh
-
-The footer asks for a refresh on its health poll. The meter answers at most once per `pollSeconds` (default 3600). When the provider of the active model is `anthropic`, a settled turn refreshes after 60 seconds.
-
-A meter that uses the Pi login reads and writes no shared reading file. `/tenantext-doctor` asks the endpoint directly.
-
-Events: the extension publishes `tenantext:anthropic:status`. It listens for `tenantext:anthropic:refresh`.
+With `mode: auto`, the last good reading stays after a failed request, without an error, until one of its limits renews or it is 24 hours old. After two poll times, 2 hours by default, it gets the mark `stale`. The footer does not show the 5-hour limit and the plan.
 
 ## Commands
 
 | Command | Effect |
 | --- | --- |
-| `/anthropic-usage` or `/anthropic-usage report` | Probe the sources and show the windows, the plan and the source in use |
-| `/anthropic-usage refresh` | Same, and update the footer |
-| `/anthropic-usage help` | Show the command help |
+| `/anthropic-usage`, `/anthropic-usage report`, `/anthropic-usage refresh` | Asks now, updates the footer, and shows all limits, also `5h`, the plan and the login in use |
+| `/anthropic-usage help` | Shows the commands |
 
-`/tenantext-doctor` adds one `anthropic` line. It makes the same read-only request when an active credential exists.
+`/tenantext-doctor` sends the same request and adds one line, `anthropic`. The login of Pi names no plan.
 
 ## Settings
 
-Optional file: `~/.pi/agent/anthropic-usage/settings.json` (or under `PI_CODING_AGENT_DIR`).
+The file is optional: `~/.pi/agent/anthropic-usage/settings.json`, or `anthropic-usage/settings.json` in the folder of `PI_CODING_AGENT_DIR`, as in a kit profile. A file with a mistake counts as the defaults. Open sessions read a change at `/reload` or `/anthropic-usage`.
 
 ```json
 { "mode": "auto", "sources": ["pi"], "pollSeconds": 3600 }
@@ -98,12 +34,38 @@ Optional file: `~/.pi/agent/anthropic-usage/settings.json` (or under `PI_CODING_
 
 | Key | Values |
 | --- | --- |
-| `mode` | `auto` (default), `on` (also show an error chip), `off`. `TENANTEXT_ANTHROPIC_USAGE` overrides it |
-| `sources` | The source ids to use. Unknown ids are ignored |
-| `pollSeconds` | 60 to 3600 (default 3600) |
+| `mode` | `auto` (default). `on` shows failures too. `off` sends no request. The variable `TENANTEXT_ANTHROPIC_USAGE` wins over the file. Export it in the shell in which you start Pi |
+| `sources` | [The logins](#which-login-it-uses) that the meter may use. Unknown names are ignored. In `tenant-pi-core`, a list with only `claude-code` turns the meter off |
+| `pollSeconds` | 60 to 3600 (default 3600). The time between two requests, except after a turn and by command |
 
-## Privacy
+With a model of `anthropic`, the meter also asks after a finished turn, at most once a minute.
 
-The token stays inside the Authorization header. The bus snapshot, the footer, `/anthropic-usage` and the doctor name the source id, never the value and never a file path. The snapshot holds only the state, a fixed error text, the source id, the plan, the window labels, the percents and the reset times. Error text is one of a fixed set of strings, for example `HTTP 401`.
+## Which login it uses
 
-The footer adapter accepts only the window labels `7d`, `opus`, `sonnet` and `fable` (a `5h` window does not cross), the source id `pi` and the five plan values. Any other value does not cross.
+| Source | Login |
+| --- | --- |
+| `pi` | The `anthropic` login of Pi, only of the type `oauth` |
+
+The meter tries the active logins of `sources` in this order. After HTTP 401 or 403 it tries the next one. Any other failure ends the try. A login is active when its token has no space or control character and its end is in the future. Pi renews its own login.
+
+## For maintainers
+
+The request is `GET https://api.anthropic.com/api/oauth/usage`, with a limit of 15 seconds and without redirects. The body of an error is not read.
+
+| Header | Value |
+| --- | --- |
+| `Authorization` | `Bearer <OAuth access token>` |
+| `anthropic-beta` | `oauth-2025-04-20` |
+| `Accept` | `application/json` |
+
+| Field of the response | Use |
+| --- | --- |
+| `five_hour`, `seven_day`, `seven_day_opus`, `seven_day_sonnet` | The windows `5h`, `7d`, `opus` and `sonnet`. `utilization` is the percent used, from 0 to 100, and `resets_at` the reset time |
+| `limits` | Adds windows that are not there yet, with `percent` as the percent used |
+
+- In `limits`, `kind` is `session` for `5h` and `weekly_all` for `7d`. An entry `weekly_scoped` takes the model name in `scope.model.display_name` as its label, in lower case.
+- A window without a number is left out, and so is every other field. A response without a known window is no reading.
+- The events are `tenantext:anthropic:status` and `tenantext:anthropic:refresh`. The snapshot holds the state, one of a fixed list of error texts such as `HTTP 401`, the source, the plan and the windows, never a token or a path. With `mode: auto`, its state is `unknown` after a failed request with an earlier reading.
+- The footer accepts only the labels `7d`, `opus`, `sonnet` and `fable`, the source `pi` and the plans `free`, `pro`, `max`, `team` and `enterprise`.
+
+The tests use an injected request and invented logins. The form of the response was seen in a live answer. The qualification of the kit loads the extension without a session. Not verified: a live request from Pi, the login of Pi as a source, and all values of the plan.

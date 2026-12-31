@@ -1,8 +1,12 @@
 # Full check on another machine
 
-`scripts/remote_check.py` runs the full check of one commit on another Linux machine, so that your own computer stays free. The other machine needs no login, no key and no access to your repository: the commit goes there as a Git bundle over ssh. The history of the commit goes there too, so that machine must be allowed to have the whole repository.
+`scripts/remote_check.py` runs the full check of one commit on another Linux machine, so that your own computer stays free. The commit goes there as a Git bundle over ssh, so the other machine needs no login, no key and no access to your repository.
+
+Warning: the whole history of the commit goes there too. Use only a machine that may have the whole repository.
 
 ## Use
+
+The first time, [set up the other Linux](#set-up-the-linux) and write [the local file](#the-local-file).
 
 ```sh
 python3 -B scripts/remote_check.py            # HEAD; the checkout must be clean
@@ -17,8 +21,19 @@ The output comes back while the check runs. The exit code gives the result:
 | --- | --- |
 | 0 | The full check passed there. A remote stamp is written here. |
 | 2 | Bad input, no local file, or no program for the other side in HEAD. Nothing ran. |
-| 3 | No result: the connection broke, the time ran out here, the check ran into its limit there, the other machine refused, or nothing proves that this run checked this commit. Run the check here with `scripts/worktree_check.py`. |
+| 3 | No result, so the commit neither passed nor failed. The last line names [the cause](#after-exit-code-3), but a refusal of the other machine stands above it. |
 | Another code | The check failed there with this code. |
+
+### After exit code 3
+
+Run `python3 -B scripts/worktree_check.py` on your own computer in a clean checkout of exactly this commit, if needed in another worktree, or repair the cause and run the remote check again. The causes are:
+
+- The connection broke, or the time ran out on your computer.
+- The check ran into its limit on the other machine.
+- The other machine refused, for example because it has [too little free memory](#limits).
+- Nothing proves that this run checked this commit.
+
+### The remote stamp
 
 `python3 -B scripts/worktree_check.py --stamp-status` names a remote stamp of the current commit on its own line. A stamp that is empty, broken or from another commit or tree does not count. The exit code counts only the local stamp.
 
@@ -38,14 +53,12 @@ For a Linux in WSL behind a second ssh host, the last two words are:
 ["<first host>", "ssh -o BatchMode=yes <Windows host> wsl.exe -d kit-check -u check -e bash -l"]
 ```
 
-Remove the file to turn the remote check off.
-
 ## Set up the Linux
 
 These steps make a small Fedora in WSL 2 on a Windows machine. On another Linux machine, start with step 3 and use a user of its own without `sudo`.
 
 1. Download the WSL image of Fedora and its checksum file from the Fedora download server. Check the signature and the checksum. Use a release with the Python version of your own computer.
-2. Import the image into a folder on a drive with 10 GB of free space:
+2. Import the image into a folder on a drive with 10 GB of free space. Replace `D:\wsl\kit-check` with your folder:
 
    ```powershell
    wsl --import kit-check D:\wsl\kit-check <image file> --version 2
@@ -80,13 +93,13 @@ These steps make a small Fedora in WSL 2 on a Windows machine. On another Linux 
 5. As `check`, install Node 24, Betterleaks and Pi below `~/.local`, at the versions of `.github/workflows/checks.yml` and `config/manifest.json`. Put their folders on `PATH` in `~/.bash_profile`.
 6. Bring the repository to `~/tenant-pi`, for example as a bundle. For a shallow clone, copy its `.git/shallow` first. Check out the commit.
 7. Install the test packages there: the setup step in [the package tests](../packages.md#tests), with the Pi links.
-8. Write the local file on your own computer and run the check of a commit that passed here.
+8. Write [the local file](#the-local-file) on your own computer. Then run the check of a commit that passed on your computer.
 
-Repeat steps 6 and 7 when a `package-lock.json` changes, and step 5 when the Pi or Betterleaks version changes. Until then the check there stops with `no installed dependencies match`, or it tests with the old version. The command reports that stop as a failed check, so read the output.
+Repeat steps 6 and 7 when a `package-lock.json` changes, and step 5 when the Pi or Betterleaks version changes. Until then the check there stops with `no installed dependencies match`, or it tests with the old version. The command reports that stop as a failed check, not with exit code 3, so read the output.
 
 ## Way back
 
-Remove the local file. Then, on Windows:
+Remove the local file. That turns the remote check off. To remove a Linux in WSL too, run this on Windows.
 
 Warning: this command deletes that Linux and everything in it.
 
@@ -94,7 +107,7 @@ Warning: this command deletes that Linux and everything in it.
 wsl --unregister kit-check
 ```
 
-Remove the empty folder `D:\wsl\kit-check` after that.
+Then remove the empty folder of step 2, `D:\wsl\kit-check`.
 
 ## Limits
 
@@ -104,5 +117,5 @@ Remove the empty folder `D:\wsl\kit-check` after that.
 - The command gives up after 60 minutes, and that is "no result". The time includes each wait for a lock there. `--timeout <seconds>` changes it.
 - Only one remote check runs there at a time. A second one waits for its end and then starts. Each run has its own repository, worktree and stamp in a folder in `~/.cache/remote-check` that only the user `check` can open.
 - When the connection breaks, the other machine stops the check and each process of it, at the latest after about 90 seconds.
-- When the program on the other side is itself killed, its check can go on there, and the command here can wait until its time runs out. The next remote check ends it before it starts: each process of a check has the variable `REMOTE_CHECK_RUN` with the folder of its run in its environment, and that folder is still in `~/.cache/remote-check`. A process that a test started with an empty environment has no such mark; end it by hand.
+- When the program on the other side is itself killed, its check can go on there, and the command here can wait until its time runs out. The next remote check ends the left processes before it starts. It knows them by the variable `REMOTE_CHECK_RUN` in their environment, which names the folder of their run in `~/.cache/remote-check`. A process that a test started with an empty environment has no such mark. End it by hand.
 - After such a kill or a sudden restart of that machine, files can stay there: folders in `~/.cache/remote-check`, `/var/tmp/wt-*` and a bundle `/var/tmp/tmp*`. Remove them when no check runs, and only after the next remote check: without the folder of its run, that check does not end a process that was left.

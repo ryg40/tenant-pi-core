@@ -1,58 +1,66 @@
 # confluence
 
-The optional kit module `confluence`: one skill and one wrapper command for the `confluence` command of [confluence-cli](https://github.com/pchuri/confluence-cli). The kit ships no code of confluence-cli and installs no copy of it. The user installs the command.
+This optional kit module lets an agent read and search Confluence pages. It has one skill and one wrapper command, `confluence-kit`. The wrapper runs the command `confluence` of [confluence-cli](https://github.com/pchuri/confluence-cli) (the work of pchuri, MIT license), which you install yourself. Without your opt-in, the wrapper changes nothing in Confluence.
 
-| Path | What |
-| --- | --- |
-| `skills/confluence/SKILL.md` | The skill: the setup that the user does, the read commands, the write opt-in that the agent never sets and the rule to ask before each write and each delete. |
-| `skills/confluence/scripts/confluence-kit` | The wrapper (Python 3, standard library only). |
+Warning: the pages that an agent reads go into the conversation, and so to the model provider.
 
-The package is separate from `packages/tenantext`, because Pi loads every skill of a package entry: a separate package keeps the skill out of profiles that do not select `confluence`. `install.sh --with confluence` adds this package to the Pi profile and links the wrapper to `~/.local/bin/confluence-kit`.
-The install asks nothing, writes no config file and makes no network request. See `docs/guides/modules.md#confluence` of the kit.
+## Read your first page
 
-## Upstream
+1. Install the command. It needs Node.js 20 or later. The kit read the source of this version:
 
-confluence-cli is the work of pchuri, under the MIT license. The kit read the source of version 2.31.6 from the npm registry (tarball sha1 `170c30c50fc89e75681614210a23964946a919c5`) to write the command lists of the wrapper. It needs Node.js 20 or later.
+   ```sh
+   npm install -g confluence-cli@2.31.6
+   ```
 
-Install it yourself:
+2. Connect your account: run `confluence init` in a terminal, or export the `CONFLUENCE_*` variables that [Add confluence](../../docs/guides/confluence.md#add-confluence) names. `read -rs CONFLUENCE_API_TOKEN && export CONFLUENCE_API_TOKEN` keeps the token out of the shell history. Each program of that shell can read it. Keep it out of the files of a repository.
+3. Add the module to your profile, with `confluence` in the `--with` list of `install.sh`, as in the same section. The run links `~/.local/bin/confluence-kit`.
+4. Read a page, with its id or its address:
 
-```sh
-npm install -g confluence-cli@2.31.6
-```
+   ```sh
+   confluence-kit read <page id or URL> --format markdown
+   ```
 
-The npm package is also a Pi package with its own skill and extension.
-This module does not use them.
+   To find a page, run `confluence-kit search "<text>" --limit 10`.
 
-## The wrapper
+For an agent, start a new session, from the same shell when you exported the variables. Then ask for the page. The skill `confluence` tells the agent which command to run.
 
-`confluence-kit <arguments>` checks the arguments, then starts `confluence <arguments>` in its place, so the exit code of `confluence` comes back unchanged.
+[The guide](../../docs/guides/confluence.md) also says [how to turn writes on](../../docs/guides/confluence.md#turn-confluence-writes-on-or-off) and how to remove the module.
 
-1. With no `confluence` on `PATH`, it prints the install line and exits 4.
-2. Without the opt-in, it refuses each command that changes or deletes Confluence data (exit 3) and starts every other command with `CONFLUENCE_READ_ONLY=true`.
-3. With `TENANT_CONFLUENCE_WRITES=1` in the environment, it passes every known command through, except the setup commands of item 4, and sets no read-only variable.
-4. It always refuses the setup commands `init`, `profile use`, `profile add`, `profile remove` and `install-skill`, a command that confluence-cli 2.31.6 does not have, and an option before the command that it does not know.
-5. It sets `CONFLUENCE_CLI_ANALYTICS=false` unless the variable is set: confluence-cli then writes no usage counter file.
+## What the wrapper does
 
-The opt-in variable has the prefix `TENANT_`, outside `CONFLUENCE_*`, the names that confluence-cli reads.
+`confluence-kit <arguments>` checks the arguments and then becomes `confluence <arguments>`.
 
-The opt-in guards against mistakes; it is not a security boundary. The wrapper refuses writes unless its environment holds `TENANT_CONFLUENCE_WRITES=1`, and the skill tells the agent never to set that variable and never to call `confluence` directly. An agent with a shell can still do both: it can set the variable in its own command, or run `confluence` or `confluence-cli`. For a hard limit, give the session a Confluence account or API token that can only read.
+- **Without the opt-in**, it refuses each command that changes or deletes Confluence data. It starts each other command with `CONFLUENCE_READ_ONLY=true`.
+- **With `TENANT_CONFLUENCE_WRITES=1`** in its environment, it lets each known command through and sets no read-only variable.
+- **Always refused**: the setup commands `init`, `profile use`, `profile add`, `profile remove` and `install-skill`, a command that confluence-cli 2.31.6 does not have, and an option before the command or in `api` that the wrapper does not know.
+- **The usage counter** of confluence-cli stays off: the wrapper sets `CONFLUENCE_CLI_ANALYTICS=false` unless you set the variable.
 
-The read commands `export`, `attachments --download`, `convert -o` and `edit -o` write local files where the caller names them, also over an existing file.
+Warning: the opt-in guards against mistakes. It is not a security boundary. The skill tells the agent never to set the variable and never to call `confluence` directly, but an agent with a shell can do both. For a hard limit, use a Confluence account or API token that can only read.
+
+Warning: `export`, `attachments --download`, `convert -o` and `edit -o` write local files where the caller names them, also over an existing file.
 
 | Kind | Commands |
 | --- | --- |
 | Reads | `read`, `info`, `search`, `spaces`, `space-lookup`, `find`, `children`, `versions`, `comments`, `comment-lookup`, `attachments`, `attachment-lookup`, `property-list`, `property-get`, `export`, `edit`, `convert`, `stats`, `help`, `profile list`, `api` with `GET` or `HEAD` |
-| Changes | `create`, `create-child`, `update`, `move`, `copy-tree`, `comment`, `comment-resolve`, `property-set`, `attachment-upload`, `api` with another method, a field or an input file (a POST), or a method-override header |
+| Changes | `create`, `create-child`, `update`, `move`, `copy-tree`, `comment`, `comment-resolve`, `property-set`, `attachment-upload`, `api` with another method, a field or an input file (a POST), or a header that overrides the method |
 | Deletes | `delete`, `comment-delete`, `attachment-delete`, `property-delete`, `version-delete`, `versions-purge`, `api -X DELETE` |
 
-The read-only mode of confluence-cli 2.31.6 also blocks `version-delete`, `versions-purge` and `api` with `POST`, `PUT`, `PATCH` or `DELETE`. It does not block `api` with another method or with a method-override header, and it does not block the setup commands. The wrapper covers those. `edit` only reads, but the read-only mode of confluence-cli blocks it; use `read --format storage`.
-
-## Credentials
-
-The wrapper reads no credential, no config file of confluence-cli and no `~/.netrc`. It prints no argument of the caller. confluence-cli itself reads the `CONFLUENCE_*` variables, else its config file (`$CONFLUENCE_CONFIG_DIR/config.json`, `~/.confluence-cli/config.json` or `~/.config/confluence-cli/config.json`), and for a profile with no token the macOS Keychain and then `~/.netrc` (or `$NETRC`).
+`edit` only reads, but the read-only mode of confluence-cli blocks it. Use `read --format storage` in its place. The wrapper also refuses [what that mode lets through](../../docs/guides/confluence.md#what-the-wrapper-refuses).
 
 ## Exit codes
 
-- `3`: the wrapper refused the command; `confluence` did not start.
-- `4`: no `confluence` on `PATH`; nothing started.
-- Any other code: the exit code of `confluence`.
+| Code | Meaning |
+| --- | --- |
+| `3` | The wrapper refused the command. `confluence` did not start |
+| `4` | There is no `confluence` on `PATH`, or it is the wrapper itself. Nothing started. The message has the install line |
+| Another code | The exit code of `confluence` |
+
+## Your login
+
+The wrapper reads no login, no config file of confluence-cli and no `~/.netrc`, and prints none of your arguments. `confluence` gets the whole environment of the wrapper. It reads the `CONFLUENCE_*` variables, else its `config.json` in `$CONFLUENCE_CONFIG_DIR`, `~/.confluence-cli` or `~/.config/confluence-cli`. For a profile without a token, it reads the macOS Keychain, then `~/.netrc` or `$NETRC`.
+
+## For the maintainer
+
+The command lists come from the npm package 2.31.6 (tarball sha1 `170c30c50fc89e75681614210a23964946a919c5`). It is also a Pi package with a skill and an extension of its own. This module does not use them.
+
+This package is separate from `packages/tenantext`, because Pi loads every skill of a package. So a profile without `confluence` does not get the skill. The wrapper is `skills/confluence/scripts/confluence-kit`, in Python 3 with the standard library only.

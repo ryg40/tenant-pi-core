@@ -1,10 +1,9 @@
+// The tenant-pi kit changed this file: The drain uses the queue folder of the connection. See README.md.
 import type { OVClient } from "./client.js";
 import type { OVConfig } from "./config.js";
 import { captureCount } from "./decode.mjs";
 import { TakeoverCore, countUndeliveredForSession, type SyncBranchResult } from "./lib/takeover-core.mjs";
-import { readdir, readFile } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { hasHiddenMessage } from "./lib/pending-destination.mjs";
 import { BATCH_LIMIT, sendSessionMessages } from "./shared/batch-send.mjs";
 import { claimForReplay, dequeue, incrementRetry, listPending } from "./shared/pending-queue.mjs";
 
@@ -32,8 +31,9 @@ type FetchJSON = (path: string, init?: any, options?: any) => Promise<any>;
  * to what takeover's handler budget leaves, and optionally by
  * `OPENVIKING_PENDING_DRAIN_MAX_BATCHES`; the remainder drains on later turns.
  */
-export function createSessionDrain(opts: { fetchJSON: FetchJSON; sessionId: () => string | null; log?: (stage: string, data: unknown) => void }) {
+export function createSessionDrain(opts: { fetchJSON: FetchJSON; sessionId: () => string | null; pendingDir: string; log?: (stage: string, data: unknown) => void }) {
   let dropped = 0;
+  const queue = { pendingDir: opts.pendingDir };
   const log = opts.log ?? (() => {});
 
   async function drain(sid: string, budgetMs?: number): Promise<void> {
@@ -45,7 +45,7 @@ export function createSessionDrain(opts: { fetchJSON: FetchJSON; sessionId: () =
     const started = Date.now();
     let batches = 0;
 
-    const backlog = (await listPending()).filter(
+    const backlog = (await listPending(queue)).filter(
       ({ entry }: any) => entry?.type === "addMessage" && entry.sessionId === sid,
     );
     for (let start = 0; start < backlog.length; start += BATCH_LIMIT) {
@@ -60,7 +60,7 @@ export function createSessionDrain(opts: { fetchJSON: FetchJSON; sessionId: () =
       }
       const claimed: Array<{ filename: string; entry: any }> = [];
       for (const { filename, entry } of backlog.slice(start, start + BATCH_LIMIT)) {
-        const name = await claimForReplay(filename);
+        const name = await claimForReplay(filename, queue);
         if (name) claimed.push({ filename: name, entry });
       }
       if (claimed.length === 0) continue;
@@ -69,7 +69,7 @@ export function createSessionDrain(opts: { fetchJSON: FetchJSON; sessionId: () =
       let delivered = 0;
       const result = await sendSessionMessages(opts.fetchJSON, sid, claimed.map(({ entry }) => entry.payload), {
         onSent: async (count: number) => {
-          for (let i = 0; i < count; i++) await dequeue(claimed[delivered++].filename);
+          for (let i = 0; i < count; i++) await dequeue(claimed[delivered++].filename, queue);
         },
       });
       if (delivered === claimed.length) continue;
@@ -79,9 +79,9 @@ export function createSessionDrain(opts: { fetchJSON: FetchJSON; sessionId: () =
       // or the queue write failed) is a permanent gap too.
       for (const { filename, entry } of claimed.slice(delivered)) {
         if (!result.retryable) {
-          await dequeue(filename);
+          await dequeue(filename, queue);
           dropped += 1;
-        } else if ((await incrementRetry(filename, entry)) === false) {
+        } else if ((await incrementRetry(filename, entry, queue)) === false) {
           dropped += 1;
         }
       }
@@ -96,33 +96,15 @@ export function createSessionDrain(opts: { fetchJSON: FetchJSON; sessionId: () =
       const sid = opts.sessionId();
       if (!sid) return false;
       await drain(sid, budgetMs);
-      if (countUndeliveredForSession(await listPending(), sid) !== 0) return false;
+      if (countUndeliveredForSession(await listPending(queue), sid) !== 0) return false;
       // A fresh `.processing` file may belong to another pi process, so its
-      // absence from listPending is no proof of delivery.
-      return !(await hasProcessingMessage(sid));
+      // absence from listPending is no proof of delivery, and that process can
+      // release it at any moment. A message that waits for another destination
+      // did not reach this server either.
+      return !(await hasHiddenMessage(sid, opts.pendingDir));
     },
     dropped: () => dropped,
   };
-}
-
-async function hasProcessingMessage(sessionId: string): Promise<boolean> {
-  const dir = process.env.OPENVIKING_PENDING_DIR || join(homedir(), ".openviking", "pending");
-  let names: string[];
-  try {
-    names = await readdir(dir);
-  } catch {
-    return false;
-  }
-  for (const name of names) {
-    if (!name.endsWith(".processing")) continue;
-    try {
-      const entry = JSON.parse(await readFile(join(dir, name), "utf8"));
-      if (entry?.type === "addMessage" && entry.sessionId === sessionId) return true;
-    } catch {
-      // Unattributable; the regular stale recovery handles it later.
-    }
-  }
-  return false;
 }
 
 export function createTakeoverManager(opts: {
@@ -138,6 +120,7 @@ export function createTakeoverManager(opts: {
   const backlog = createSessionDrain({
     fetchJSON: (path, init, options) => client.fetchJSON(path, init, options),
     sessionId,
+    pendingDir: config.pendingDir!,
     log: (stage, data) => opts.log?.(`${stage} ${JSON.stringify(data)}`),
   });
   return new TakeoverCore({

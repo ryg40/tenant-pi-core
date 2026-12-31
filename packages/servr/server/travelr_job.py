@@ -521,6 +521,14 @@ def _run_git(cwd, args, timeout=GIT_TIMEOUT):
         return None
 
 
+def _git_common_dir(folder):
+    """The Git directory that all worktrees of the repository of `folder` share, or None when Git finds none."""
+    done = _run_git(folder, ['rev-parse', '--git-common-dir'])
+    if done is None or done.returncode != 0 or not done.stdout.strip():
+        return None
+    return os.path.realpath(os.path.join(folder, done.stdout.strip()))
+
+
 def resolve_repo(cwd):
     """Resolve `cwd` to (main_root, repo_name, has_git, worktree_paths).
 
@@ -534,10 +542,9 @@ def resolve_repo(cwd):
     worktrees = [abs_cwd]
 
     if os.path.isdir(abs_cwd):
-        done = _run_git(abs_cwd, ['rev-parse', '--git-common-dir'])
-        if done is not None and done.returncode == 0 and done.stdout.strip():
+        common = _git_common_dir(abs_cwd)
+        if common is not None:
             has_git = True
-            common = os.path.realpath(os.path.join(abs_cwd, done.stdout.strip()))
             if os.path.basename(common) == '.git':
                 main_root = os.path.dirname(common)
             else:
@@ -1882,18 +1889,53 @@ def _load_agy_workspaces(agy_root):
     return mapping
 
 
-def _pi_header_session_id(path):
+def _pi_header(path):
+    """The session header of a Pi transcript, its first line, or an empty dict."""
     try:
         with open(path, 'r', encoding='utf-8', errors='replace') as handle:
-            line = handle.readline().strip()
-        if line:
-            obj = json.loads(line)
-            if isinstance(obj, dict) and obj.get('type') == 'session' and isinstance(obj.get('id'), str):
-                return obj['id'].strip()
+            obj = json.loads(handle.readline())
     except (OSError, ValueError):
-        pass
+        return {}
+    return obj if isinstance(obj, dict) and obj.get('type') == 'session' else {}
+
+
+def _pi_header_session_id(path, header):
+    if isinstance(header.get('id'), str):
+        return header['id'].strip()
     stem = Path(path).stem
     return stem.rsplit('_', 1)[-1] if '_' in stem else stem
+
+
+def _claude_start_folder(path):
+    """The first `cwd` of a Claude Code transcript: the folder where the session started. A later `cwd` follows each
+    `cd` of the session."""
+    for obj in _iter_jsonl_lines(path):
+        if isinstance(obj.get('cwd'), str):
+            return obj['cwd']
+    return None
+
+
+def _in_project(folder, start, common, asked):
+    """True when Git finds the repository `common` from the working folder that a session names.
+
+    Only Git can say this: another repository can lie below the checkout or in the place of a removed worktree. For a
+    folder that is gone, Git looks from its nearest existing parent. `asked` keeps the answer for each folder of a run.
+    Without Git (`common` is None), only the folder `start` itself is True. No folder, a relative one, one that cannot
+    be resolved, or a Git error is False.
+    """
+    if not isinstance(folder, str) or not os.path.isabs(folder):
+        return False
+    try:
+        real = os.path.realpath(folder)
+    except (OSError, ValueError):
+        return False
+    if common is None:
+        return real == start
+    while not os.path.lexists(real):
+        real = os.path.dirname(real)
+    if real not in asked:
+        asked[real] = _git_common_dir(real)
+    return asked[real] == common
 
 
 def find_candidate_transcripts(harness, cwd, main_root, has_git, worktrees,
@@ -1902,11 +1944,18 @@ def find_candidate_transcripts(harness, cwd, main_root, has_git, worktrees,
 
     Returns list of `(mtime, path, quick_session_id)` sorted newest mtime first.
     Filters out current session, files younger than 5 minutes, and files older than 3 days.
+
+    The folder names of Claude Code and Pi only preselect files: `/`, `.` and `-` can give the same name, so two
+    projects can share one. The worktree list only preselects too. A session counts only when the working folder that
+    it names is in this project (_in_project).
     """
     now_ts = now_ts if now_ts is not None else datetime.now(timezone.utc).timestamp()
     cur_real = os.path.realpath(current_transcript) if current_transcript else None
+    start = os.path.realpath(cwd)
+    common = _git_common_dir(start) if has_git else None
+    asked = {}
     repo_paths = list(dict.fromkeys([
-        os.path.realpath(cwd) if os.path.exists(cwd) else os.path.abspath(cwd),
+        start,
         main_root,
         os.path.join(main_root, '.local'),
         *worktrees,
@@ -1983,21 +2032,6 @@ def find_candidate_transcripts(harness, cwd, main_root, has_git, worktrees,
                     brain_root = alt_brain
                     agy_root = alt_brain.parent
         workspaces = _load_agy_workspaces(agy_root)
-        repo_cache = {}
-        repo_path_set = set(repo_paths)
-
-        def same_repo(ws_path):
-            if not ws_path:
-                return False
-            real_ws = os.path.realpath(ws_path) if os.path.exists(ws_path) else os.path.abspath(ws_path)
-            if real_ws in repo_path_set or real_ws.startswith(main_root + os.sep):
-                return True
-            if not has_git:
-                return real_ws == main_root
-            if real_ws not in repo_cache:
-                ws_root, _r, _g, _w = resolve_repo(real_ws)
-                repo_cache[real_ws] = ws_root
-            return repo_cache[real_ws] == main_root
 
         if brain_root.is_dir():
             try:
@@ -2014,17 +2048,7 @@ def find_candidate_transcripts(harness, cwd, main_root, has_git, worktrees,
                     candidate = logs_dir / 'transcript_full.jsonl'
                 if not candidate.is_file() or candidate.is_symlink():
                     continue
-                # Check mtime before resolving workspace repo for speed.
-                try:
-                    mtime = candidate.stat().st_mtime
-                except OSError:
-                    continue
-                age = now_ts - mtime
-                if age < FINISHED_AGE_SECONDS or age > MAX_SESSION_AGE_SECONDS:
-                    continue
-                ws = workspaces.get(cid)
-                if same_repo(ws):
-                    raw_paths.append((candidate, cid))
+                raw_paths.append((candidate, cid))
     else:
         raise records_lib.JobError(f'unsupported harness: {harness}')
 
@@ -2044,7 +2068,15 @@ def find_candidate_transcripts(harness, cwd, main_root, has_git, worktrees,
         age = now_ts - mtime
         if age < FINISHED_AGE_SECONDS or age > MAX_SESSION_AGE_SECONDS:
             continue
-        raw_sid = quick_sid if quick_sid is not None else (_pi_header_session_id(real) if harness == 'pi' else Path(real).stem)
+        if harness == 'pi':
+            header = _pi_header(real)
+            raw_sid, folder = _pi_header_session_id(real, header), header.get('cwd')
+        elif harness == 'claude':
+            raw_sid, folder = quick_sid, _claude_start_folder(real)
+        else:
+            raw_sid, folder = quick_sid, workspaces.get(quick_sid)
+        if not _in_project(folder, start, common, asked):
+            continue
         sid = _normalize_session_id(raw_sid)
         if current_session and (raw_sid == current_session or sid == _normalize_session_id(current_session)):
             continue
@@ -2057,8 +2089,38 @@ def find_candidate_transcripts(harness, cwd, main_root, has_git, worktrees,
 # ---------------------------------------------------------------------------
 # Outbox delivery and main `job` command
 # ---------------------------------------------------------------------------
+def _destination_file(path):
+    """The file beside an outbox job that names the computer the job was made for. It is not part of the job: the
+    receiver refuses a job with an unknown key."""
+    return path.with_suffix('.remote')
+
+
+def _is_for(path, remote):
+    """True when the outbox job `path` was made for the computer `remote`. A job without a readable record is for
+    no one."""
+    record = _destination_file(path)
+    try:
+        # A pipe is not opened: the read would wait for a writer.
+        made_for = records_lib._read_text(record) if record.is_file() else None
+    except (OSError, ValueError):
+        return False
+    return remote is not None and made_for is not None and made_for.strip() == remote
+
+
+def waiting_elsewhere(remote, store=None):
+    """(count, outbox folder) of the waiting jobs that were not made for `remote`; None is no remote computer."""
+    outbox_dir = _check_existing_dir(records_lib.travelr_dir(store), OUTBOX_DIR)
+    if outbox_dir is None:
+        return 0, None
+    return sum(not path.name.startswith('.') and not _is_for(path, remote)
+               for path in outbox_dir.glob('*.json')), outbox_dir
+
+
 def flush_outbox(store_dir, remote):
     """Send queued outbox files oldest-first via SSH `servr --here travelr put -`.
+
+    Only the jobs that were made for `remote` go out. A job for another computer, or one with no recorded computer
+    (a job of an earlier version), stays in the outbox unchanged.
 
     Successful sends (exit 0) remove the outbox file only when unchanged during the send.
     Rejected jobs (exit 4) move into `outbox/rejected/` under the same unchanged-file check.
@@ -2089,7 +2151,7 @@ def flush_outbox(store_dir, remote):
     for _mtime, _name, path in files:
         records_lib._refuse_symlink(path)
         before_id = _file_identity(path)
-        if before_id is None:
+        if before_id is None or not _is_for(path, remote):
             continue
         raw = records_lib._read_text(path)
         if raw is None:
@@ -2117,6 +2179,7 @@ def flush_outbox(store_dir, remote):
                         os.unlink(path)
                     except FileNotFoundError:
                         pass
+                    _destination_file(path).unlink(missing_ok=True)
             sent += 1
         elif done.returncode == REFUSED_EXIT:
             with records_lib.store_lock(store_dir):
@@ -2130,6 +2193,7 @@ def flush_outbox(store_dir, remote):
                     except FileNotFoundError:
                         pass
                     else:
+                        _destination_file(path).unlink(missing_ok=True)
                         rejected += 1
         else:
             failed += 1
@@ -2167,6 +2231,7 @@ def _keep_apart(store_dir, outbox_dir, path, before_id, reason):
             os.replace(path, target)
         except FileNotFoundError:
             return 0
+        _destination_file(path).unlink(missing_ok=True)
         return 1
 
 
@@ -2230,9 +2295,14 @@ def run_job(harness, cwd, session=None, transcript=None, here=False, store=None,
                 _mark_seen(store_dir, name)
             else:
                 outbox_dir = _ensure_subdir(store_dir, OUTBOX_DIR)
-                records_lib._write_atomic(outbox_dir / f'{name}.json', payload)
+                target = outbox_dir / f'{name}.json'
+                # A job that waits already keeps its destination: `remote` can have another value now.
+                if _file_identity(target) is None:
+                    # The destination first: a stop between the two writes leaves no job without one.
+                    records_lib._write_atomic(_destination_file(target), remote + '\n')
+                    records_lib._write_atomic(target, payload)
+                    wrote = True
                 _mark_seen(store_dir, name)
-                wrote = True
         if wrote:
             created += 1
             if remote is None:

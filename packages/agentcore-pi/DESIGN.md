@@ -1,65 +1,49 @@
-# AgentCore Memory for Pi: design
+# Design of AgentCore Memory for Pi
 
-## Boundaries
+This page gives the maintainer the reasons behind the extension. [The guide](../../docs/guides/memory-agentcore.md) says what recall and propose do.
 
-`index.ts` is the Pi factory. It imports `loadConfig` and `createCore` from `../agentcore-memory-core/src/index.mjs` and hands them to `runtime.mjs`.
-`runtime.mjs` maps two Pi events and one Pi tool onto the core. It builds no namespace and sends no AWS request of its own.
-The core is injectable. Tests replace it without a socket, a credential or an SDK installation.
-No factory-time process, timer, credential read, or network request is needed. The core creates its client on the first call.
-The runtime owns no memory files and replaces no OpenViking or LLM Wiki hook.
+## The core does the work
 
-The start line of Pi sets `AGENTCORE_MEMORY_CONFIG_FILE` and removes an inherited `AGENTCORE_MEMORY_CONFIG`; see the memory guide of the kit, `docs/memory-modules.md`.
-The kit does not read the config file, environment values, credential files, or AWS state.
+`index.ts` takes `loadConfig` and `createCore` from `../agentcore-memory-core` and gives them to `runtime.mjs`. `runtime.mjs` connects two Pi events, `before_agent_start` and `session_shutdown`, and one tool to the core. It builds no namespace and sends no AWS request of its own. So each program that uses [the core](../agentcore-memory-core/README.md) has the same rules.
+
+- **Tests can put in another core.** They need no network, no login and no AWS package.
+- **Loading does almost nothing.** It reads the config, but no login. It sends nothing, and starts no process and no timer. The core makes its client at the first call.
+- **It owns no memory files** and replaces no hook of OpenViking or LLM Wiki.
+- **The start command chooses the config.** It sets `AGENTCORE_MEMORY_CONFIG_FILE` and removes an inherited `AGENTCORE_MEMORY_CONFIG`, because the core reads that one first. See [start and setup](../../docs/guides/memory-agentcore.md#start-and-setup).
 
 ## Recall
 
-Each user-started run resolves the project once and asks the core for one recall.
-The resolution uses `process.cwd()` and `process.env`, as the core contract describes.
-The core sends one request per namespace of the recall set and reports a failed namespace in `failed`.
-The extension turns the result into one custom message with `display: false`. The core writes the heading and the JSON lines.
-A thrown resolution, recall or format logs one static line. The turn continues.
-The recall signal follows the turn signal and the shutdown signal.
-A refused `AGENTCORE_PROJECT` logs one static line once per session.
+Each prompt that the user typed resolves the project once and asks the core for one recall. The project comes from the working directory and the environment of the Pi process.
+
+A recall must never stop a turn. The core sends one request for each namespace and names each failed one in `failed`. An error before or after that becomes one fixed line in the log, and the turn goes on. A refused `AGENTCORE_PROJECT` is logged once in a session. The recall stops when the turn is canceled or Pi ends.
+
+The core also writes the message: a heading, and one line of JSON for each record. The chat does not show it (`display: false`).
 
 ## Propose
 
-The tool resolves the project when the model gives no `projectId`.
-The core calls the confirmation gate with the preview. The gate answers `true` only when the preview is a proposal and `ctx.ui.confirm` returned `true`.
-Any other answer, a throw, or a missing dialog stops the write.
-A refusal returns the static code of the core. An unknown error becomes `aws_failed`; its text is never returned.
-The tool runs sequentially, so two confirmation dialogs never overlap.
+The core shows the preview to the question of the tool. The answer is yes only when the preview is a proposal and `ctx.ui.confirm` returned `true`. Each other answer, an error or a missing dialog stops the write.
+
+A refusal returns a fixed code of the core. An unknown error becomes `aws_failed`, and its text never goes back to the model, because it could hold data of the request. The tool runs one call at a time, so two questions never stand on the screen together.
 
 ## Shutdown
 
-`session_shutdown` marks the extension closed, aborts a pending recall and calls `core.close()`.
-It waits at most one second, so a pending credential load cannot hold the exit.
-After shutdown, recall sends nothing and the tool refuses with `disabled`.
+`session_shutdown` stops a recall that runs and closes the core. It waits at most one second, because a login that hangs must not hold up the end of Pi. After it, recall sends nothing, and the tool refuses with `disabled`.
 
-## Removed
+The extension has no `turn_end` hook: it never captures a session.
 
-The prototype capture path (`turn_end`, `CreateEvent`) is removed. The extension has no `turn_end` hook.
-The package has no AWS SDK dependency. The core pins it.
+## The submit script
 
-## Submit path
+`scripts/memory_submit.py` belongs to the owner and not to this extension. [Its guide](../../docs/guides/memory-submit.md) has the steps. These are the reasons:
 
-`scripts/memory_submit.py` is independent of Pi and uses the Python standard library.
-The owner reviews the candidate file before `--send`.
-The script validates all records before writing request files or starting the AWS CLI.
-Paragraph splitting refuses an oversized single paragraph rather than cutting text without a review boundary.
-The source URI and part number identify a record. Changing text alone does not change that identity.
+- **All records are checked before the first request.** A paragraph that is too long is refused and not cut, because a cut inside it would have no review.
+- **A record is known by its source URI and part number**, so a changed text stays the same record.
+- **The ledger holds a batch before it goes out**, with its times. Each write replaces the private file as a whole. After an uncertain result, the script sends exactly the same batch again, a create with the same `clientToken`. The `requestIdentifier` of a record only finds it in the answer. No AWS document says that it stops a second write.
+- **An update** uses the record id and `sourceNamespaces`. That API has no `requestIdentifier`.
+- **Results are matched by identity**, not by their order. After a partial failure, the ids of the successes are saved, and the exit code says so.
+- **One sender for each ledger.** A lock keeps a second one out. After a crash the lock can stay: remove it only when you know that no sender runs.
+- **It never deletes a record in AWS.** A new namespace or fewer parts stop for the owner. It sends no expiry, and an update expects that the record still has none.
 
-A private ledger binds record identifiers to one memory resource and region.
-Create requests use stable per-record identifiers and a batch `clientToken`.
-The ledger journals the exact pending batches before sending, including their required timestamps.
-An uncertain result is retried with the same payload and token, not a new timestamp.
-This matters because `requestIdentifier` correlates records; it is not a documented batch idempotency token.
-Update requests use stored record IDs and `sourceNamespaces`; that API has no `requestIdentifier` field.
-Successful results are matched by identity, not response order.
-Partial failures preserve successful IDs and return a failure status.
+## Not verified
 
-Ledger writes use private files and atomic replacement. An exclusive lock prevents concurrent senders with the same ledger.
-A crash can leave a lock. The owner must confirm no sender remains before removing that lock.
-Namespace moves and reduced part counts stop for owner review. The prototype never deletes remote records.
-The script sends no expiry field. Updates assume the original records still have no expiry.
-
-Not verified: a live recall or propose, IAM enforcement on a live resource, and the Pi load of the relative core import in a profile of the kit.
+- The load of the core by its relative path in a kit profile.
+- What [the live proof](../../docs/shared-memory-live-proof.md) lists as not verified. It did show recall, propose, and the refusals of IAM on the real store.

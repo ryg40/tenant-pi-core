@@ -1,8 +1,9 @@
 <script lang="ts">
-	// The control of one cell by the kind of its value: a switch, a dropdown, a number, a text, the tool set, a list of
+	// The control of one cell by the kind of its value: a switch, a dropdown, a number, a model field, the tool set, a list of
 	// chips or a cell of the Herdr role table. It shows `value` (the draft) and reports each change; it saves nothing.
 	import type { ConfiguratrHarness } from '../client/configuratr.ts';
 	import { emptyRole, type DraftValue } from './drafts.ts';
+	import KnownValue from './KnownValue.svelte';
 	import type { Control, RoleValue } from './matrix.ts';
 
 	let {
@@ -44,19 +45,6 @@
 		adding = '';
 	}
 </script>
-
-{#snippet text(current: string, name: string, change: (next: string) => void)}
-	<input
-		type="text"
-		maxlength="200"
-		autocomplete="off"
-		spellcheck="false"
-		aria-label={name}
-		{disabled}
-		value={current}
-		oninput={(event) => change(event.currentTarget.value)}
-	/>
-{/snippet}
 
 {#if control.kind === 'switch'}
 	<button
@@ -102,7 +90,7 @@
 		<span class="cfm-small">{control.low} to {control.high}</span>
 	{/if}
 {:else if control.kind === 'text'}
-	{@render text(String(value ?? ''), label, onchange)}
+	<KnownValue known={control.known} value={String(value ?? '')} {label} {disabled} {onchange} />
 {:else if control.kind === 'tools'}
 	{@const locked = control.locked.filter((option) => !items.includes(option))}
 	<fieldset class="cfm-tools" {disabled}>
@@ -142,7 +130,7 @@
 		{/each}
 	</ul>
 	<form class="cfm-add" onsubmit={add}>
-		<input type="text" maxlength="200" autocomplete="off" spellcheck="false" aria-label="New item of {label}" placeholder="new item" {disabled} bind:value={adding} />
+		<KnownValue known={control.known} value={adding} label="New item of {label}" placeholder="new item" {disabled} onchange={(next) => (adding = next)} />
 		<button type="submit" class="cfm-btn" disabled={disabled || !adding.trim()}>Add</button>
 	</form>
 {:else if control.kind === 'role'}
@@ -154,7 +142,11 @@
 				</select></label
 			>
 		{/if}
-		<label class="cfm-wide">Model {@render text(role.model, `Model of ${label}`, (model) => onchange({ ...role, model }))}</label>
+		{#key harness}
+			<label class="cfm-wide"
+				>Model <KnownValue known={control.known?.[harness]} value={role.model} label="Model of {label}" {disabled} onchange={(model) => onchange({ ...role, model })} /></label
+			>
+		{/key}
 		<label
 			>Thinking <select {disabled} value={role.thinking} onchange={(event) => onchange({ ...role, thinking: event.currentTarget.value })}>
 				<option value="">not set</option>

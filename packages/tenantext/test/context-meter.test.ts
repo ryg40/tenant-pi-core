@@ -9,6 +9,7 @@ import { defaults, loadSettings, saveSettings, settingsPath, validateSettings } 
 import { allocate, contextState, emptyEstimates, estimateSources, providerSystemTokens, reconciledWeights, snapshot } from "../extensions/context-meter/snapshot.ts";
 import { renderMeter } from "../extensions/context-meter/render.ts";
 import { createContextMeter } from "../extensions/context-meter/service.ts";
+import { HANDOFF_LIMIT_EVENT } from "../src/settings.ts";
 import extension, { OWNERSHIP, QUERY } from "../extensions/context-meter/index.ts";
 
 const settings = { ...defaults };
@@ -263,6 +264,19 @@ test("standalone ownership works with separate APIs in either load order; comman
     assert.equal(standalone.widgets.at(-1), undefined);
     assert.equal(bus.get(OWNERSHIP)!.size, 0);
   }
+});
+
+test("the limit of the goal extension marks the bar, and no limit removes the mark", async () => {
+  const bus = new Map<string, Set<(value: unknown) => void>>();
+  const h = harness(bus);
+  const service = createContextMeter(h.pi);
+  await h.emit("session_start");
+  const old = service.render(120);
+  h.pi.events.emit(HANDOFF_LIMIT_EVENT, 30_000);
+  assert.ok(service.render(120)[0].includes("◆"));
+  h.pi.events.emit(HANDOFF_LIMIT_EVENT, undefined);
+  assert.deepEqual(service.render(120), old);
+  service.dispose();
 });
 
 test("on/off remains in memory until save", async () => {

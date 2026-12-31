@@ -81,7 +81,7 @@ export async function computerUseChecks(options: ComputerUseOptions): Promise<Ch
 	const root = join(dir, "npm", "node_modules", ...PACKAGE.split("/"));
 	const installed = record(readJson(join(root, "package.json"))).version;
 	if (typeof installed !== "string") {
-		add("computer-use-version", "fail", `The profile lists ${PACKAGE}, but ${root} has no installed package. Run the computer-use line of INSTALL.md again.`);
+		add("computer-use-version", "fail", `The profile lists ${PACKAGE}, but ${root} has no installed package. Run the computer-use line of docs/guides/pi-install-modules.md again.`);
 	} else if (!pin) {
 		add("computer-use-version", "info", `${PACKAGE} ${installed} is installed; no pin to compare with was found.`);
 	} else if (installed === pin) {

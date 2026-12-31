@@ -300,6 +300,10 @@ class ContractServer:
         tools.mkdir()
         (tools / 'node').write_text(FAKE_MEMORY.format(python=sys.executable))
         (tools / 'node').chmod(0o755)
+        # A `pi` with a list and its profile, so an empty answer on the public address comes from the server.
+        (scratch.home / '.pi/profiles/tenant-pi').mkdir(parents=True, exist_ok=True)
+        (tools / 'pi').write_text("#!/bin/sh\necho 'mark-provider  mark-model  1M  64K  yes  no'\n")
+        (tools / 'pi').chmod(0o755)
         scratch.env['PATH'] = f'{tools}:' + scratch.env['PATH']
         # The owner rail: a fake producer with no first message.
         self.rail = FakeRailProducer([])
@@ -615,6 +619,8 @@ class ContractTests(unittest.TestCase):
         if 'json_keys' in expect:
             data = json.loads(body)
             self.assertEqual([], [key for key in expect['json_keys'] if key not in data], 'JSON keys')
+        if 'json' in expect:
+            self.assertEqual(expect['json'], json.loads(body))
         if 'first_frame' in expect:
             self.assertEqual(expect['first_frame'], {key: extra.get(key) for key in expect['first_frame']})
         if 'first_event' in expect:
@@ -718,6 +724,61 @@ def start_with_app(test, app_pages, build_source_hash=None, extra_assets=None, r
     server.start()
     server.sessions = {kind: server.log_in(kind) for kind in ('loopback', 'public')}
     return server, app_root, info
+
+
+class FrameParentTests(unittest.TestCase):
+    """The key frameParent: which pages another origin may show in a frame."""
+
+    PARENT = 'https://' + '.'.join(('start', 'example', 'org'))
+
+    def policies(self, server, address='public'):
+        """{page: the sources of frame-ancestors} of each page."""
+        slug = server.values['slug']
+        paths = ['/artifactr', '/', f'/v/{slug}', '/artifactr/archive', '/configuratr', '/travelr', '/login',
+                 '/no-such-page', f'/a/{slug}', f'/d/{slug}']
+        if server_modules()[0].phone_routes is not None:
+            paths += ['/chat', '/chat/t/t1']
+        got = {}
+        for path in paths:
+            _, headers, _, _ = server.send({'path': path, 'method': 'GET', 'address': address, 'expect': {},
+                                            'sign_in': 'none' if path == '/login' else 'session'})
+            got[path] = dict(directives(headers['content-security-policy']))['frame-ancestors']
+        return got
+
+    def restart(self, server, **keys):
+        server.stop()
+        config = server.scratch.home / '.config/tenant-servr/config.json'
+        config.write_text(json.dumps({**json.loads(config.read_text()), **keys}))
+        server.start()
+
+    def test_only_the_named_pages_of_the_public_origin_open_to_the_frame_parent(self):
+        # Defects: a page opens with no key; the key opens a page of another section, the archive, the viewer or a
+        # local address; the key misses the app page or the classic page; the key changes the policy of an artifact.
+        source = server_modules()[0].app_build.source_hash()
+        head = ('<meta name="viewport" content="width=device-width, initial-scale=1" />'
+                '<script src="/static/theme.js"></script><title>Servr</title>')
+        server, _, _ = start_with_app(self, None, source, head=head)
+        slug = server.values['slug']
+        closed = self.policies(server)
+        stored = {f'/a/{slug}': [server.values['public_origin']]}
+        self.assertEqual({**dict.fromkeys(closed, ["'none'"]), **stored}, closed)
+        opened = {path: [self.PARENT] for path in ('/artifactr', '/chat', '/chat/t/t1') if path in closed}
+        local = self.policies(server, 'loopback')
+        for pages in ([], ['artifactr', 'chat', 'configuratr', 'travelr']):
+            with self.subTest(pages=pages):
+                self.restart(server, appPages=pages, frameParent=self.PARENT)
+                self.assertEqual({**closed, **opened}, self.policies(server))
+                self.assertEqual(local, self.policies(server, 'loopback'))
+
+    def test_a_bad_frame_parent_and_the_own_public_origin_open_no_page(self):
+        # Defect: a list, a wildcard, a path or the origin of the stored artifacts gets into the policy.
+        setting = server_modules()[0].frame_parent
+        own = 'https://' + '.'.join(('servr', 'example', 'org'))
+        config = {'publicOrigin': own}
+        self.assertEqual(self.PARENT, setting({**config, 'frameParent': self.PARENT}, None))
+        for value in (own, own.upper(), '*', "'self'", self.PARENT + '/', self.PARENT + ' ' + own, [self.PARENT],
+                      self.PARENT.replace('https', 'http'), 'https://*.' + 'example', ''):
+            self.assertIsNone(setting({**config, 'frameParent': value}, None), value)
 
 
 class AppShellContractTests(unittest.TestCase):

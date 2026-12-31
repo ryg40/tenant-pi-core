@@ -21,6 +21,7 @@ import uuid
 LAUNCHER_MARK = "# tenant-pi launcher: "
 CORE_MARK = "# tenant-pi core command"
 DEFAULTS = ("pi", "pi-core")
+CREDSYNC_LAUNCH = Path(__file__).resolve().parents[1] / "packages/tenantext/skills/herdr/scripts/credsync-launch.sh"
 START, END = "# >>> tenant-pi default commands >>>", "# <<< tenant-pi default commands <<<"
 
 
@@ -111,6 +112,13 @@ def path_line(home, runtime):
     return 'export PATH=' + shlex.quote(str(private_bin(home))) + ':' + shlex.quote(str(runtime.parent)) + ':"$PATH"'
 
 
+def start_lines(runtime):
+    """The last lines of each Pi command of the kit: the start through the credsync wrapper, or without it when it is gone."""
+    wrapper, runtime = shlex.quote(str(CREDSYNC_LAUNCH)), shlex.quote(str(runtime))
+    return ["if [ -r " + wrapper + " ]; then", "  exec /bin/sh " + wrapper + " " + runtime + ' "$@"', "fi",
+            "exec " + runtime + ' "$@"']
+
+
 def core_text(home, runtime):
     return "\n".join(["#!/bin/sh", CORE_MARK,
                       "export PI_CODING_AGENT_DIR=" + shlex.quote(str(home / ".pi/core")),
@@ -122,7 +130,7 @@ def core_text(home, runtime):
                       '  echo "pi-core: expected a core directory and a regular settings file" >&2; exit 2',
                       'fi',
                       "unset PI_CODING_AGENT_SESSION_DIR PI_SESSION_ID PI_SESSION_FILE PI_PROVIDER PI_MODEL PI_REASONING_LEVEL",
-                      path_line(home, runtime), "exec " + shlex.quote(str(runtime)) + ' "$@"', ""])
+                      path_line(home, runtime), *start_lines(runtime), ""])
 
 
 def alias_line(path, *, replace=False):

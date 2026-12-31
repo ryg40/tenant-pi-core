@@ -36,11 +36,11 @@ Retired: a compiled build of Pi that the kit no longer supports. Every profile r
 
 **Refusal rules**:
 The location checks of `install.sh` that protect the live profile `~/.pi/agent` and the clone.
-See [what the script writes](INSTALL.md#what-the-script-writes).
+See [what the script writes](docs/guides/install-reference.md#what-the-script-writes).
 
 **Computer-use module**:
 An optional Pi module for desktop control, which needs your consent to read the screen and send input: `computer-use` on Linux or `computer-use-macos` on macOS.
-See [computer use](docs/guides/modules.md#computer-use) and [computer use on macOS](docs/guides/modules.md#computer-use-on-macos).
+See [computer use](docs/guides/computer-use.md) and [computer use on macOS](docs/guides/computer-use-macos.md).
 _Avoid_: Desktop module
 
 **Desktop tools**:
@@ -58,7 +58,7 @@ _Avoid_: Memory, rule
 
 **servr**:
 The local web server of the optional module `servr`: one web app on `127.0.0.1` with the pages Artifactr, Walkr, Memory and Travelr.
-See [servr](docs/guides/modules.md#servr).
+See [servr](docs/guides/servr.md).
 _Avoid_: artifacts server
 
 **artifactr**:

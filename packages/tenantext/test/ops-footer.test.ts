@@ -289,6 +289,29 @@ test("threshold markers sit at their columns and stay visible inside used segmen
   assert.equal((color.match(/▏/g) ?? []).length, 3);
   assert.match(color, /48;2;202;182;146m\x1b\[38;2;12;20;30m[^\x1b]*▏/, "markers inside the tools block use a dark glyph on the block color");
 });
+test("the handoff point has its own mark at limit / window, and its label never covers the totals", () => {
+  const bar = (width: number, handoff?: number, used = 265_000, paint = plainPaint) =>
+    stripTerminalSequences(render(healthy(), contextStub({ window: 1_000_000, used, handoff }), width, paint)[barIndex(width)]);
+  for (const paint of [plainPaint, ansiPaint]) {
+    const row = bar(200, 315_000, 265_000, paint);
+    assert.equal([...row].indexOf("◆"), 63);
+    assert.match(row, /◆.handoff 315k/);
+    assert.equal([...bar(200, 315_000, 500_000, paint)].indexOf("◆"), 63, "inside a used block");
+    assert.ok(!bar(200, 315_000, 500_000, paint).includes("315k"), "the label stands only in the free block");
+  }
+  for (const none of [1_000_000, 1_200_000]) assert.equal(bar(200, none), bar(200));
+  const unknownWindow = (handoff?: number) => render(healthy(), contextStub({ window: undefined, handoff }), 200)[1];
+  assert.equal(unknownWindow(315_000), unknownWindow());
+  for (const limit of [315_000, 700_000, 850_000, 990_000]) for (let width = 20; width <= 200; width++) {
+    const row = bar(width, limit), old = bar(width);
+    assert.equal(visibleWidth(row), width);
+    const totals = /[^·▓│]+$/.exec(old)![0];
+    assert.ok(row.endsWith(totals), `${limit} at ${width}: ${row}`);
+    // Each threshold mark stays, except one on the column of the handoff point.
+    const at = [...row].indexOf("◆");
+    [...old].forEach((c, i) => { if (c === "│" && i !== at) assert.equal([...row][i], "│", `${limit} at ${width}`); });
+  }
+});
 test("bar texture: lighter left edge per used block and stippled bands, invisible without color", () => {
   const color = render(healthy(), contextStub(), 200, ansiPaint)[1];
   assert.ok(color.includes("\x1b[48;2;228;208;172m"), "the tools block starts with a lighter edge cell");
@@ -658,8 +681,8 @@ test("configured secrets and credential paths never enter rendered rows or repor
     const report = detailedReport(data, contextStub(), NOW);
     const rows = render(data, contextStub(), 200).join("\n");
     assert.ok(!report.includes("secret-example-123")); assert.ok(!rows.includes("secret-example-123"));
-    // Only digits: a count in a TOKEN variable, still a secret under each other name.
-    for (const [key, value, hidden] of [["OPS_TEST_TOKEN_BUDGET", "73519", false], ["OPS_TEST_TOKEN", "x73519", true], ["OPS_TEST_PASSWORD", "73519", true],
+    // Only digits: no secret when the name says a number of tokens, a secret under each other name.
+    for (const [key, value, hidden] of [["OPS_TEST_TOKEN_BUDGET", "73519", false], ["OPS_TEST_TOKEN", "x73519", true], ["OPS_TEST_ACCOUNT_TOKEN", "73519", true], ["OPS_TEST_PASSWORD", "73519", true],
       ["OPS_TEST_API_KEY", "73519", true], ["OPS_TEST_AUTHORIZATION", "73519", true], ["OPS_TEST_TOKEN_SECRET", "73519", true]] as const) {
       process.env[key] = value;
       try { assert.equal(safeText(`run-${value}`), hidden ? "[redacted]" : `run-${value}`, key); } finally { delete process.env[key]; }

@@ -11,8 +11,8 @@ The rule:
 2. The room is the available memory minus the reserve of the machine. With a limit for the panes, it is at most that
    limit minus the memory that the panes use now. With host_memory, it is at most the available memory of the host
    minus the reserve of the host.
-3. A machine fits when the room covers the need, enough disk is free, its clone has the last commit of <folder>, and
-   its free_check, when it has one, says that no model test runs.
+3. A machine fits when the room covers the need, enough disk is free, its clone has the last commit of <folder>, its
+   free_check, when it has one, says that no model test runs, and its open_until, when it has one, is still to come.
 4. The first machine of the setting that fits is the proposal. Load is not a reason.
 5. A fact that is missing means "does not fit", and the output names the fact.
 
@@ -28,23 +28,31 @@ in GiB 2^30 bytes. Each entry has these keys:
   clones         the folders that hold the clones, for example ["~/git"]; needed with `on`
   free_check     {"command": [program, arguments], "free": text}: the machine is free only when the command exits 0
                  and one whole line of its output is the text
+  open_until     the machine is open only until this time, in UTC and in exactly the form 2026-01-31T12:00:00Z. At this
+                 time and after it, the machine is closed: it does not fit. null means closed until you set a time.
+                 The clock of the machine that runs herdr-place counts. Leave the key out for a machine that is always
+                 open. This differs from model-place: there, a system without a rule is closed
   host_memory    {"file": path, "reserve_gib": number}, for a container: its own memory can look free while the host
-                 under it is nearly full. reserve_gib (GiB, not GB) stays free on the host. The file is on the machine
-                 of the entry, and a collector on it writes this JSON each minute: checked_at (UTC, in exactly the form
+                 under it is nearly full. reserve_gib (GiB, not GB) stays free on the host. The optional key on names
+                 the machine that holds the file. Leave it out when that is the machine of the entry, give a name of
+                 `hc machine ls` for another machine, and give null for the machine that runs herdr-place.
+                 A collector writes this JSON into the file each minute: checked_at (UTC, in exactly the form
                  2026-01-31T12:00:00Z), state ("ready") and host.available_bytes. The key fixture marks a stored
                  reading: only a sample without it, or with false, is live. No other key counts. A sample that is not
                  live, older than 90 seconds, more than 5 seconds in the future, larger than 256 KiB, not readable or
-                 of another form means "host memory not known"
+                 of another form means "host memory not known". With the key on, the text also names the cause
 Without the file, only this machine is in the list, with a reserve of 4 GB, 30 GB of disk and no limit for the panes.
 
 The available memory comes from /proc/meminfo, so a machine without it (macOS) does not fit: "memory not known".
 A machine is asked through `hc exec --on`, and only when herdr-core runs here and shows it as connected. It needs
-python3 and git. Each machine has 5 seconds, side by side.
+python3 and git; a machine that only holds the file of a host_memory needs no git. Each machine has 5 seconds, side
+by side, and each read of a host_memory with the key on has its own 5 seconds beside them.
 
 --json prints one line: version, sessions, need_gb, commit, proposal (a name or null) and machines. A machine has
 name, on, fits, room_gb, sessions_fit, problem (why it gave no answer, else null), reasons (each with a code and a
-text; [] when it fits) and facts (null without an answer): mem_bytes, disk_bytes, panes_bytes, clone, has_commit,
-free, free_answer. A fact that is not known is null. The rule compares bytes; an amount in GB is rounded down.
+text; [] when it fits; the code closed comes from open_until) and facts (null without an answer): mem_bytes,
+disk_bytes, panes_bytes, clone, has_commit, free, free_answer. A fact that is not known is null. The rule compares
+bytes; an amount in GB is rounded down. room_gb and sessions_fit do not look at the open time.
 Only a machine with host_memory also has the fact host_mem_bytes and the key limit, which names the limit that gave the
 room: memory (of the machine), panes, host, or null when the room is not known. The text names a known limit too, also
 when the machine does not fit for another reason.
@@ -54,6 +62,7 @@ Exit codes: 0 a proposal, 3 no machine fits, 2 bad input (an option, the folder 
 # This file also runs on the other machine, sent through standard input: it uses only the standard library, and
 # nothing of its own folder. No value from outside counts before a check: load_machines checks the setting, checked
 # an answer, repository and repo_name what Git says, hc_env and machine_states what herdr-core says.
+# model_place.py uses the setting check, the read of a file and the call through hc of this file.
 import argparse
 import datetime
 import json
@@ -78,11 +87,13 @@ SAMPLE_TIME = "%Y-%m-%dT%H:%M:%SZ"
 # The facts of a machine and the type of each one; a fact can also be None.
 FACTS = {"mem_bytes": int, "disk_bytes": int, "panes_bytes": int, "clone": str, "has_commit": bool, "free": bool,
          "free_answer": str}
-HOST_FACTS = {**FACTS, "host_mem_bytes": int}  # of a machine with host_memory
+HOST = {"host_mem_bytes": int}
+HOST_FACTS = {**FACTS, **HOST}  # of a machine with host_memory
 LIMITS = {"memory": "memory of the machine", "panes": "memory of the panes", "host": "memory of the host"}
 READER = "import sys; exec(sys.stdin.read(), {'__name__': 'reader'})"
 DEFAULT = {"name": "this machine", "reserve_gb": 4}
-KEYS = {"name", "on", "reserve_gb", "pane_limit_gb", "disk_gb", "clones", "free_check", "host_memory", "comment"}
+KEYS = {"name", "on", "reserve_gb", "pane_limit_gb", "disk_gb", "clones", "free_check", "host_memory", "open_until",
+        "comment"}
 
 
 class BadInput(Exception):
@@ -91,14 +102,21 @@ class BadInput(Exception):
 
 # --- The rule -------------------------------------------------------------------------------------------------------
 
-def judge(machine, facts, sessions, problem=None):
-    """The entry of one machine in the output. facts None: it gave no answer, and problem says why."""
+def judge(machine, facts, sessions, problem=None, host_problem=None):
+    """The entry of one machine in the output. facts None: it gave no answer, and problem says why. host_problem says
+    why the memory of the host is not known."""
     need, reasons, room, counted = sessions + CHECK_GB, [], None, None  # room: bytes, counted: a key of LIMITS
     host = machine.get("host_memory")
 
     def no(code, text):
         reasons.append({"code": code, "text": text})
 
+    if "open_until" in machine:
+        until = machine["open_until"]
+        if until is None:
+            no("closed", "closed: the setting gives no open time")
+        elif time.time() >= utc_time(until):
+            no("closed", f"closed: its open time ended at {until}")
     if facts is None:
         no("answer", "no answer" + (f" ({problem})" if problem else ""))
     else:
@@ -114,7 +132,7 @@ def judge(machine, facts, sessions, problem=None):
         elif limit is not None and facts["panes_bytes"] is None:
             missing.append(("panes", "memory of the panes not known"))
         if host and facts["host_mem_bytes"] is None:
-            missing.append(("host_memory", "host memory not known"))
+            missing.append(("host_memory", "host memory not known" + (f" ({host_problem})" if host_problem else "")))
         for code, text in missing:
             no(code, text)
         if not missing:
@@ -155,21 +173,41 @@ def text_of(result):
 
 # --- The setting ----------------------------------------------------------------------------------------------------
 
-def setting_path():
-    return os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "herdr-skill", "place.json")
+def setting_path(name="place.json"):
+    return os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "herdr-skill", name)
+
+
+def read_setting(path, missing=None):
+    """The JSON of a setting. Without the file it is missing, or an error when missing is None."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return json.load(handle, object_pairs_hook=unique)
+    except FileNotFoundError:
+        if os.path.islink(path):
+            raise BadInput(f"{path}: the link has no target") from None
+        if missing is None:
+            raise BadInput(f"{path}: this setting is not there") from None
+        return missing
+    except (OSError, ValueError, RecursionError) as error:
+        raise BadInput(f"{path}: {error}") from None
+
+
+def is_amount(value):
+    return type(value) in (int, float) and 0 <= value <= 10**6
+
+
+def is_machine(value):
+    # A name that starts with "-" would be an option of hc.
+    return isinstance(value, str) and bool(re.match(r"[^\s-]\S*\Z", value))
+
+
+def is_file(value):
+    return isinstance(value, str) and bool(re.match(r"~?/[^\0]*\Z", value))
 
 
 def load_machines(path):
     """The machines of the setting, checked. An unknown key is an error: a misspelt limit must not mean "no limit"."""
-    try:
-        with open(path, encoding="utf-8") as handle:
-            data = json.load(handle, object_pairs_hook=unique)
-    except FileNotFoundError:
-        if os.path.islink(path):
-            raise BadInput(f"{path}: the link has no target") from None
-        return [DEFAULT]
-    except (OSError, ValueError, RecursionError) as error:
-        raise BadInput(f"{path}: {error}") from None
+    data = read_setting(path, {"machines": [DEFAULT]})
 
     def check(good, text):
         if not good:
@@ -188,11 +226,9 @@ def load_machines(path):
         check(not set(machine) - KEYS, f"{name}: unknown key {', '.join(sorted(set(machine) - KEYS))}")
         check("reserve_gb" in machine, f"{name}: `reserve_gb` is missing")
         for key in ("reserve_gb", "pane_limit_gb", "disk_gb"):
-            value = machine.get(key, 0)
-            check(type(value) in (int, float) and 0 <= value <= 10**6, f"{name}: `{key}` is not a number from 0 to 1000000")
+            check(is_amount(machine.get(key, 0)), f"{name}: `{key}` is not a number from 0 to 1000000")
         if "on" in machine:
-            # A name that starts with "-" would be an option of hc.
-            check(isinstance(machine["on"], str) and re.match(r"[^\s-]\S*\Z", machine["on"]), f"{name}: `on` is not a name")
+            check(is_machine(machine["on"]), f"{name}: `on` is not a name")
         check(texts(machine["clones"]) if "clones" in machine else "on" not in machine,
               f"{name}: `clones` must be a list of folders")
         if "free_check" in machine:
@@ -200,12 +236,14 @@ def load_machines(path):
             check(isinstance(free, dict) and set(free) == {"command", "free"} and texts(free["command"])
                   and isinstance(free["free"], str) and free["free"].strip(),
                   f"{name}: `free_check` needs `command` (a list) and `free` (a text)")
+        check(machine.get("open_until") is None or utc_time(machine["open_until"]) is not None,
+              f"{name}: `open_until` is not a time such as 2026-01-31T12:00:00Z, or null")
         if "host_memory" in machine:
             host = machine["host_memory"]
-            check(isinstance(host, dict) and set(host) == {"file", "reserve_gib"} and isinstance(host["file"], str)
-                  and re.match(r"~?/[^\0]*\Z", host["file"]) and type(host["reserve_gib"]) in (int, float)
-                  and 0 <= host["reserve_gib"] <= 10**6,
-                  f"{name}: `host_memory` needs `file` (a path from / or ~/) and `reserve_gib` (a number from 0 to 1000000)")
+            check(isinstance(host, dict) and set(host) - {"on"} == {"file", "reserve_gib"} and is_file(host["file"])
+                  and is_amount(host["reserve_gib"]) and (host.get("on") is None or is_machine(host["on"])),
+                  f"{name}: `host_memory` needs `file` (a path from / or ~/) and `reserve_gib` (a number from 0 to "
+                  "1000000); `on` is a machine name or null")
     check(len({machine["name"] for machine in machines}) == len(machines), "two machines have the same name")
     return machines
 
@@ -230,7 +268,7 @@ def read_facts(ask):
     except (OSError, TypeError, ValueError):
         pass
     if ask.get("host_file"):
-        facts["host_mem_bytes"] = host_memory(os.path.expanduser(ask["host_file"]))
+        facts["host_mem_bytes"] = host_memory(ask["host_file"])
     if ask["panes"]:
         units = [line.split()[0] for line in (run("systemctl", "--user", "list-units", "hc-hold-*", "--no-legend",
                                                   "--plain") or "").splitlines() if line.strip()]
@@ -264,22 +302,52 @@ def read_facts(ask):
     return facts
 
 
+def read_text(path):
+    """The text of a plain file of at most SAMPLE_BYTES, or None."""
+    try:
+        # O_NONBLOCK: the open of a pipe without a writer would wait.
+        with open(os.open(os.path.expanduser(path), os.O_RDONLY | os.O_NONBLOCK), "rb") as handle:
+            raw = handle.read(SAMPLE_BYTES + 1) if stat.S_ISREG(os.fstat(handle.fileno()).st_mode) else b""
+        return raw.decode("utf-8") if len(raw) <= SAMPLE_BYTES else None
+    except (OSError, ValueError):
+        return None
+
+
+def text_and_time(path):
+    """The text of a file and the time on the machine that holds it: the collector wrote its time with this clock."""
+    return {"text": read_text(path), "now": time.time()}
+
+
+def utc_time(text):
+    """The seconds of a time in exactly the form of SAMPLE_TIME, or None."""
+    try:
+        taken = datetime.datetime.strptime(text, SAMPLE_TIME).replace(tzinfo=datetime.timezone.utc)
+        # strptime also takes 2026-1-1T12:0:0Z, so the time must be the same text when it is written again.
+        return taken.timestamp() if taken.strftime(SAMPLE_TIME) == text else None
+    except (ValueError, TypeError, OverflowError):
+        return None
+
+
+def fresh(checked_at, now):
+    taken = utc_time(checked_at)
+    return taken is not None and -SAMPLE_AHEAD <= now - taken <= SAMPLE_AGE
+
+
 def host_memory(path):
     """The available bytes of the host in the sample of the collector, or None when the sample does not count."""
     try:
-        # O_NONBLOCK: the open of a pipe without a writer would wait.
-        with open(os.open(path, os.O_RDONLY | os.O_NONBLOCK), "rb") as handle:
-            raw = handle.read(SAMPLE_BYTES + 1) if stat.S_ISREG(os.fstat(handle.fileno()).st_mode) else b""
         # parse_constant: NaN and Infinity are no JSON, and int() refuses them.
-        sample = parsed(raw.decode("utf-8"), parse_constant=int) if len(raw) <= SAMPLE_BYTES else None
-        taken = datetime.datetime.strptime(sample["checked_at"], SAMPLE_TIME).replace(tzinfo=datetime.timezone.utc)
-        age, size = time.time() - taken.timestamp(), sample["host"]["available_bytes"]
-        # strptime also takes 2026-1-1T12:0:0Z, so the time must be the same text when it is written again.
-        good = (taken.strftime(SAMPLE_TIME) == sample["checked_at"] and sample["state"] == "ready"
-                and sample.get("fixture", False) is False and -SAMPLE_AHEAD <= age <= SAMPLE_AGE)
-    except (OSError, ValueError, KeyError, TypeError, OverflowError):
+        sample = parsed(read_text(path) or "", parse_constant=int)
+        size = sample["host"]["available_bytes"]
+        good = (fresh(sample["checked_at"], time.time()) and sample["state"] == "ready"
+                and sample.get("fixture", False) is False)
+    except (KeyError, TypeError):
         return None
     return size if good and type(size) is int and 0 <= size <= 2**63 else None
+
+
+def host_facts(path):
+    return {"host_mem_bytes": host_memory(path)}
 
 
 def clones_in(roots, name):
@@ -422,21 +490,43 @@ def machine_states(hc, env):
     return states, None
 
 
-def ask_machine(machine, ask, source, hc, env, states):
-    """(facts, None), or (None, the problem)."""
+def run_on(on, function, value, hc, env, states):
+    """((exit code, stdout, stderr), None) of one function of this file that ran on a machine, or (None, the problem).
+    on: a name of `hc machine ls`, or None for this machine. states() gives what machine_states gives."""
+    with open(__file__, encoding="utf-8") as handle:
+        source = handle.read()
     # The question goes with the source, so no option of this program reads a question from outside.
-    given = f"{source}\nprint(json.dumps(read_facts(json.loads({json.dumps(ask)!r}))))\n"
+    given = f"{source}\nprint(json.dumps({function.__name__}(json.loads({json.dumps(value)!r}))))\n"
     command = [sys.executable, "-B", "-I", "-c", READER]
-    if "on" in machine:
-        known, problem = states.result()
-        if problem:
-            return None, problem
-        if known.get(machine["on"]) != "connected":
-            return None, f"hc machine ls: {plain(known.get(machine['on'], 'not in the list'))}"
-        command = [hc, "exec", "-i", "--on", machine["on"], "--timeout", str(LIMIT), "--", "python3", *command[1:]]
-    code, out, err = call(command, given, LIMIT + ("on" in machine), env if "on" in machine else None)
-    facts = checked(code, out, HOST_FACTS if ask["host_file"] else FACTS)
-    return facts, None if facts else failure(code, out, err)
+    if on is None:
+        return call(command, given, LIMIT), None
+    known, problem = states()
+    if problem:
+        return None, problem
+    if known.get(on) != "connected":
+        return None, f"hc machine ls: {plain(known.get(on, 'not in the list'))}"
+    command = [hc, "exec", "-i", "--on", on, "--timeout", str(LIMIT), "--", "python3", *command[1:]]
+    return call(command, given, LIMIT + 1, env), None
+
+
+def ask_machine(machine, ask, hc, env, states):
+    """(facts, None), or (None, the problem)."""
+    answer, problem = run_on(machine.get("on"), read_facts, ask, hc, env, states)
+    if problem:
+        return None, problem
+    facts = checked(*answer[:2], HOST_FACTS if ask["host_file"] else FACTS)
+    return facts, None if facts else failure(*answer)
+
+
+def ask_host(host, hc, env, states):
+    """(the facts of HOST, None or why the memory is not known), from the machine that `on` of host_memory names."""
+    answer, problem = run_on(host["on"], host_facts, host["file"], hc, env, states)
+    facts = None if problem else checked(*answer[:2], HOST)
+    if facts is None:
+        problem = problem or failure(*answer)
+    elif facts["host_mem_bytes"] is None:
+        problem = f"no valid sample of the last {SAMPLE_AGE} seconds in its file"
+    return facts or dict.fromkeys(HOST), problem and plain(f"{host['on'] or 'this machine'}: {problem}")
 
 
 def repository(folder):
@@ -466,20 +556,26 @@ def main(argv):
     except BadInput as error:
         print(f"herdr-place: {error}", file=sys.stderr)
         return 2
-    with open(__file__, encoding="utf-8") as handle:
-        source = handle.read()
+    # A host_memory with the key `on` is a read of its own, beside the read of its machine.
+    hosts = [machine["host_memory"] if "on" in machine.get("host_memory", {}) else None for machine in machines]
     hc, env = shutil.which("herdr-core") or shutil.which("hc"), hc_env()
-    with ThreadPoolExecutor(len(machines) + 1) as pool:
-        states = pool.submit(machine_states, hc, env) if any("on" in machine for machine in machines) else None
+    with ThreadPoolExecutor(2 * len(machines) + 1) as pool:
+        named = any("on" in machine for machine in machines) or any(host and host["on"] for host in hosts)
+        states = pool.submit(machine_states, hc, env).result if named else None
 
-        def ask(machine):
+        def ask(machine, host):
             return ask_machine(machine, {"commit": commit, "name": name, "clones": machine.get("clones", []),
                                          "folder": None if "on" in machine else folder,
                                          "panes": machine.get("pane_limit_gb") is not None,
                                          "free_check": machine.get("free_check"),
-                                         "host_file": machine.get("host_memory", {}).get("file")}, source, hc, env, states)
-        answers = list(pool.map(ask, machines))
-    entries = [judge(machine, facts, options.sessions, problem) for machine, (facts, problem) in zip(machines, answers)]
+                                         "host_file": None if host else machine.get("host_memory", {}).get("file")},
+                               hc, env, states)
+        samples = [pool.submit(ask_host, host, hc, env, states) if host else None for host in hosts]
+        answers = list(pool.map(ask, machines, hosts))
+    entries = []
+    for machine, (facts, problem), sample in zip(machines, answers, samples):
+        host, host_problem = sample.result() if sample else ({}, None)
+        entries.append(judge(machine, facts and {**facts, **host}, options.sessions, problem, host_problem))
     result = {"version": 1, "sessions": options.sessions, "need_gb": options.sessions + CHECK_GB, "commit": commit,
               "proposal": next((entry["name"] for entry in entries if entry["fits"]), None), "machines": entries}
     print(json.dumps(result) if options.json else text_of(result))

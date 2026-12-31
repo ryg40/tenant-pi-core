@@ -1,16 +1,10 @@
-# OpenViking
+# OpenViking as a source
 
-One source represents one OpenViking agent user. One item represents one visible Markdown memory file under a configured root.
+An OpenViking source shows the memory files of one user of an OpenViking server in [the memory viewer](../../README.md). One entry is one visible Markdown file below a folder that you name. Not verified: the viewer against a live OpenViking server.
 
-## Users and configuration
+## The entry in the settings file
 
-Create one `openviking` entry for each agent user except `pilocal`.
-Use `openviking-<user>` as its id and `OpenViking \u00b7 <user>` as its JSON name.
-The JSON escape `\u00b7` displays as a middle dot.
-Each entry has its own `apiKeyFile` and explicit roots.
-The existing configuration loader accepts repeated source types when their ids differ.
-
-This example uses synthetic users, peer names, URLs and secret paths:
+Do the steps of [Add a source](../add-a-source.md#add-a-source). Write one entry for each agent user, each with its own key:
 
 ```json
 {
@@ -32,187 +26,72 @@ This example uses synthetic users, peer names, URLs and secret paths:
           "label": "Peer sample-peer"
         }
       ]
-    },
-    {
-      "id": "openviking-sample-two",
-      "type": "openviking",
-      "mode": "live",
-      "name": "OpenViking \u00b7 sample-two",
-      "baseUrl": "https://openviking.example.invalid",
-      "apiKeyFile": "/home/me/.config/tenant-servr/memory-secrets/openviking-sample-two",
-      "roots": [
-        {
-          "uri": "viking://user/sample-two/memories/",
-          "label": "User memories"
-        }
-      ]
     }
   ]
 }
 ```
 
-Keep your values in the settings file of the user (`~/.config/tenant-servr/memory-sources.json`, mode 0600), never in a tracked file.
-Each `apiKeyFile` is the path of a file with mode 0600 that holds one key.
-The adapter reads only `apiKeyFile`; it does not read keys from the environment.
-It caches the key until a request returns `denied`, including HTTP 401, HTTP 403 and structured permission errors.
-That denial remains an error; the adapter does not retry it or hide it with the keyword fallback.
-The next API call reloads `apiKeyFile`, so a rotated key works without a restart.
-The adapter never logs the key.
-The key must authenticate as the user whose private roots the source lists.
-The app's read-only routes do not prove that the credential itself has read-only permissions.
+`\u00b7` shows as a middle dot. For a second user, add an entry with the `id` `openviking-<user>` and the name `OpenViking \u00b7 <user>`. The page shows all OpenViking sources as one group.
 
-## Roots
+| Field | Meaning |
+| --- | --- |
+| `baseUrl` | The address of the server. The viewer does not refuse `http`: then your key, your searches and the memories go without encryption |
+| `apiKeyFile` | The path of a file (mode 0600) with one API key. The key must belong to the user of the `roots`. The viewer only reads, but the key itself can have more rights |
+| `roots` | The memory folders to show, at least one. Each one is a folder of the page. `label` is its name there |
+| `timeoutMs` | The time limit of one request, and of all pages of one folder list together. Default: 10,000 milliseconds |
+| `refreshSeconds` | How long the list of all files stays. Default: 60 |
 
-| Root | Meaning | Configuration |
+[The common fields](../add-a-source.md#the-settings-file) are `id`, `type`, `mode`, `name` and `description`.
+
+After a changed key, write the new one into the same file. The read after a refused one takes it, with no new start.
+
+### Which roots to name
+
+| Root | Holds | Use |
 | --- | --- | --- |
-| `viking://user/<user>/memories/` | Memory of the authenticated user | Include for that user |
-| `viking://user/<user>/peers/<peer>/memories/` | Memory about one interaction peer | Optional root in the same user source |
-| `viking://agent/` | Account-shared capabilities and configuration | Not an agent user's memory root |
+| `viking://user/<user>/memories/` | The memory of the user | Name it |
+| `viking://user/<user>/peers/<peer>/memories/` | The memory of one peer, for example of one project | Name each one that you want and that the key can read |
+| `viking://user/<user>/peers/` | Also resources of the peers | Do not name it |
+| `viking://agent/` | Shared abilities and settings | It holds no memory |
 
-Each configured root appears as a folder in the source view.
-Add an explicit memory root for each peer that the stack credential can read.
-Do not use the whole `peers/` directory; it also contains peer resources.
-The adapter does not discover peers or expand the source scope automatically.
-Overlapping roots do not duplicate files in overview or search results.
+- Write the full address, not `viking://~/`. The viewer refuses a root with `..`, a hidden part, or an encoded or special character.
+- The viewer finds no peers by itself, and shows nothing outside the roots. A file below two roots counts one time.
 
-Use explicit canonical URIs, not the `viking://~/` alias.
-OpenViking returns canonical URIs, so the adapter compares them with explicit roots.
-Root checks reject traversal, encoded paths, path variables, hidden paths and paths outside the configured roots before any request.
-The adapter also filters returned list and search entries against the requested root.
-It hides `.abstract.md`, `.overview.md`, other dotfiles, and files below hidden directories.
-Only files ending in `.md` become items.
+## What goes out
 
-## Memory layout
-
-A user memory space holds memory folders and files, for example the folders `entities`, `events` and `preferences` and the files `identity.md`, `profile.md` and `soul.md`.
-A peer directory `viking://user/<user>/peers/<peer>/` holds a `memories/` folder with the same kind of memory files.
-The adapter reads only the configured `memories/` roots and the `.md` files below them.
-The shared agent space `viking://agent/` holds capabilities and configuration, not a memory root.
-Not verified: a live qualification of the adapter.
-
-The OpenViking checkout provides the API contracts:
-
-- `docs/en/concepts/04-viking-uri.md`: user memory, peer memory, canonical responses, and shared agent space.
-- `docs/en/concepts/11-multi-tenant.md`: private user boundaries and peer scope.
-- `docs/en/api/03-filesystem.md`: entry arrays, `offset`, `limit`, `has_more`, and file metadata.
-- `docs/en/api/06-retrieval.md`: scoped semantic `find` and regular-expression `grep`.
-- `docs/en/api/12-content.md`: default reads preserve privacy placeholders; raw reads can restore values.
-- `docs/en/api/08-admin.md`: user-name discovery with credentials disabled.
-- `docs/en/api/12-acl.md`: access-control lists apply to shared resources, not private user memory sharing.
-
-## Search and reading
-
-The adapter first calls `find` under each selected root.
-It requests memory files at level 2, the full-file level of the search index.
-The result note identifies semantic search.
-Results retain their source id and remain separate from other users' results.
-
-Server errors, malformed replies, connection failures and timeouts can trigger the keyword fallback.
-An empty, valid semantic result does not trigger the fallback.
-A malformed fallback reply remains an error, not an empty success.
-The fallback calls `grep` with a case-insensitive, escaped literal query.
-Its result note identifies the keyword fallback.
-HTTP 401 and 403, structured permission errors, and missing credentials remain errors.
-The fallback never converts a denial into a successful empty result.
-It discards partial semantic results before searching all selected roots with `grep`.
-
-The fallback uses cached modification times when available.
-It does not require a fresh recursive list before returning matches.
-A missing cached time appears as unknown, not as the current time.
-Search totals count the distinct accepted matches, not every possible match in the store.
-
-The reader preserves the default API response and counts privacy placeholders in its metadata.
-Snippets replace placeholders with a private marker before shortening the text.
-The adapter never requests `raw=true` or resolves a placeholder.
-
-## Read routes
+The viewer sends the key and these requests to `baseUrl`, and to no other address. It follows no redirect.
 
 | Method | Route | Use |
 | --- | --- | --- |
-| GET | `/api/v1/fs/ls` | Browse folders and collect the recursive file list |
-| GET | `/api/v1/fs/stat` | Check configured roots and read file metadata |
-| GET | `/api/v1/content/read` | Read one file |
-| POST | `/api/v1/search/find` | Semantic search |
-| POST | `/api/v1/search/grep` | Keyword fallback |
+| GET | `/api/v1/fs/ls` | Lists a folder, and all files for the counts and the newest entries |
+| GET | `/api/v1/fs/stat` | Checks each root, and reads the date and size of a file |
+| GET | `/api/v1/content/read` | Reads one file |
+| POST | `/api/v1/search/find` | Sends your search text for a search by meaning |
+| POST | `/api/v1/search/grep` | Sends your search text for a search by words, when the first one fails |
 
-The stub test asserts this exact set of received routes.
-The adapter makes no write, update, delete, user-management or privacy-resolution call.
+Opening the page reads the counts and the newest entries. The viewer sends no request that writes, changes or deletes, or that reveals a private value: a privacy placeholder stays in the text, and a short preview shows `‹private›` in its place. The viewer keeps the lists in memory only, and never writes the key or a memory into a log.
 
-## Recursive discovery
+## What you see
 
-The server limits recursive `ls` to three levels below the requested URI.
-The adapter names this cap `RECURSIVE_DEPTH = 3`.
-A direct child has depth 1; `events/<year>/<month>/` has depth 3 under a memory root.
-`has_more=false` ends pagination, but does not prove that the full tree was returned.
-Increasing `node_limit` does not remove the depth limit.
-Dated event files can sit below it, for example `events/<year>/<month>/<day>/<file>.md`.
+- Folders below a root, for example `entities`, `events` and `preferences`, and files that end in `.md`, for example `profile.md`. Hidden files stay out, also `.abstract.md` and `.overview.md`.
+- The date is the time of the last change on the server.
+- A search looks for the meaning of the text. A note above the results names the kind of search.
+- When the search by meaning fails or runs out of time, the viewer looks for your text letter for letter, in upper or lower case. It uses the first 200 characters and at most 5,000 matches for each root, and the server limits how deep it looks. So matches can be missing. Such a result has a date only when the viewer listed the file before. A wrong answer to this second search is an error, not an empty result.
+- The number of results counts the files that the viewer got, not all matches of the server. An empty result is a result. It starts no second search, and neither does a refused key.
 
-After collecting every page, the adapter descends only when the deepest returned directories reach the depth cap.
-It lists those directories recursively and repeats the rule for each reply.
-A shallower reply is complete, so the adapter does not list its directories again.
-For 100 day folders across four months, an unpaged walk uses five calls: one root and four months.
-The adapter deduplicates files and scheduled directories by URI.
-Hidden and out-of-root directories never enter the walk.
-A scheduled subdirectory that returns HTTP 404 counts as empty; a missing configured root still fails.
-Other errors, including denials, still fail the refresh.
+## When it fails
 
-Concurrent overview and recent calls share one pending walk for this source, including its request budget.
-They use the same result or receive the same failure.
-Success replaces the cached tree; failure preserves the previous cache and allows the next caller to retry.
+[The messages of all sources](../add-a-source.md#when-a-source-shows-an-error) say what to do. For OpenViking also:
 
-The exported `MAX_TREE_CALLS = 200` bounds `ls` calls across all roots, pages and deeper directories in one refresh.
-The overview labels its count as partial when this bound leaves pages or directories unread.
-Its newest date and facets then cover only the discovered files.
-Recent items also cover only those files; that method returns no separate note.
-The cache retains the partial-count note until a later complete refresh replaces it.
-A refresh that completes on its last permitted call does not report a partial count.
-The adapter keeps the five read routes and does not call `glob`.
+- **Error at once.** Each root must exist, and the key must be allowed to read each root. One wrong root gives the whole source an error.
+- **"Partial count" beside the number.** The viewer stopped after 200 list requests. The count, the newest date and the newest entries then cover only the files that it found. Name smaller roots.
+- **A large folder ends with the deadline.** The page then shows an error, not a part. Name a smaller root.
 
-## Limits
-
-| Limit | Behavior |
+| Limit | Value |
 | --- | --- |
-| API list page | Requests 1,000 entries, then follows `has_more` using the number of returned entries |
-| Browse page | Returns up to 200 visible files after collecting all API pages |
-| Recursive discovery | Re-lists only the deepest directories that reach `RECURSIVE_DEPTH`; skips shallower complete replies |
-| Refresh calls | At most `MAX_TREE_CALLS` (200) `ls` requests; includes pages and all configured roots |
-| Recursive cache | Shares a pending walk; uses process memory only; retains partial-count notes; `refreshSeconds` defaults to 60 |
-| Key rotation | A denial clears the cached key; the next API call reloads `apiKeyFile` |
-| Request deadline | `timeoutMs` defaults to 10,000 milliseconds |
-| List deadline | All pages of one directory share one `timeoutMs` budget |
-| Search limit | Defaults to 20 returned items; the hub can request fewer |
-| Keyword query | Uses the first 200 characters after trimming, then escapes regular-expression characters |
-| Keyword matches | Requests at most 5,000 matches per root; uses the server's default depth limit |
-| Snippet | Returns at most 220 characters |
+| Entries on one page of a folder | 200 |
+| Search results | 100 inside the source, 10 in the search over all sources. No further pages |
+| Preview text | 220 characters |
+| Size of an answer | No limit |
 
-The hub also applies its own deadline to each source operation.
-A large root can still time out; a timeout remains an error rather than a partial-count result.
-An empty or repeated page with `has_more=true` fails rather than looping or caching an incomplete tree.
-Offset pagination is not a snapshot; concurrent changes on the server can change page contents.
-A failed refresh preserves the previous cache; only the explicit call bound permits a labeled partial result.
-Browsing collects the directory again on each call.
-A source status check requires access to every configured root.
-
-Keyword fallback matches literal text, not meaning or separate words across a document.
-Its result count can be incomplete because of the match and depth limits.
-The adapter does not paginate semantic or keyword search results.
-The shared HTTP client reads each complete JSON response into memory without a response-byte cap.
-No persistent content cache or content log exists in this adapter.
-
-## Checks and live gate
-
-Run the synthetic tests with Node 24:
-
-```sh
-cd app && node --test 'tests/*.test.mjs'
-```
-
-The quotes let Node expand the test glob.
-The directory form `node --test tests/` does not discover these tests on Node 24.
-Tests use `sample/openviking.json`, synthetic edge cases, and random loopback ports.
-Their teardown closes the stub servers and connections.
-
-The live adapter check is skipped: it needs a stack credential.
-The [memory layout](#memory-layout) above is not a live adapter qualification.
-No production agent credential may enter a test.
-`node check-readonly.mjs` in the package runs the read-only guard.
+A file that changes on the server while the viewer lists a folder can be missing or stand twice until the next read.

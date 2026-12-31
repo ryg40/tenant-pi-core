@@ -289,6 +289,23 @@
           "404": {"$ref": "#/components/responses/NotFound"}
         }
       }
+    },
+    "/api/v1/configuratr/known": {
+      "get": {
+        "operationId": "getConfiguratrKnown",
+        "tags": ["configuratr"],
+        "summary": "The known values of the model fields of the Configuratr page",
+        "description": "The names of providers and models that the programs and the model table of this computer give now, for the dropdowns of the edit controls. A harness whose list cannot be read is left out. A first read can wait for the programs; later ones answer from the last result. On the public address the list is empty and no program runs.",
+        "responses": {
+          "200": {
+            "description": "The lists.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ConfiguratrKnown"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"}
+        }
+      }
     }
   },
   "components": {
@@ -1080,6 +1097,34 @@
           "needs": {"type": "string"},
           "docs": {"type": "string", "description": "The path of the document of the item, or an empty text."},
           "guide": {"type": "string", "description": "The part of docs/guides/modules.md as Markdown, or an empty text."}
+        }
+      },
+      "ConfiguratrKnown": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["lists"],
+        "properties": {
+          "lists": {"type": "array", "items": {"$ref": "#/components/schemas/ConfiguratrKnownList"}}
+        }
+      },
+      "ConfiguratrKnownList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["harness", "short", "herdr", "groups"],
+        "properties": {
+          "harness": {"type": "string"},
+          "short": {"type": "array", "items": {"type": "string"}, "description": "The short names that the harness itself takes."},
+          "herdr": {"type": "array", "items": {"type": "string"}, "description": "The names of the model table of the Herdr skill for this harness."},
+          "groups": {"type": "array", "items": {"$ref": "#/components/schemas/ConfiguratrKnownGroup"}}
+        }
+      },
+      "ConfiguratrKnownGroup": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["provider", "models"],
+        "properties": {
+          "provider": {"type": "string", "description": "The provider, or an empty text for a harness that names none."},
+          "models": {"type": "array", "items": {"type": "string"}}
         }
       }
     }

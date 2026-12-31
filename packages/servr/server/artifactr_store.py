@@ -65,6 +65,9 @@ LABEL = r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?'
 PUBLIC_ORIGIN = re.compile(r'https://(?P<name>' + LABEL + r'(?:\.' + LABEL + r')*)(?::(?P<port>[1-9][0-9]{0,4}))?')
 PUBLIC_RULE = ('publicOrigin is one origin https://NAME or https://NAME:PORT: a DNS name (no IP address, no '
                'loopback name), no path, no query, no user part; a port from 1 to 65535 and not 443')
+# The key `frameParent`: the one origin whose page may show Commandr and Artifactr of the public origin in a frame, by
+# the rule of publicOrigin. It is not the public origin itself: a script of a stored artifact must not frame them.
+FRAME_KEY = 'frameParent'
 # The keys `tailnetServeHost` and `tailnetOwnerLogin`: the host of `tailscale serve` for this server, `NAME` or
 # `NAME:PORT` by the name and port rule of publicOrigin, with a name that ends in `.ts.net`; and the Tailscale login of
 # the owner, 1 to 320 visible ASCII characters (an RFC 2047 value of a non-ASCII login is ASCII too). Only both keys
@@ -268,6 +271,20 @@ def public_origin_of(data):
     if origin is None:
         raise ConfigError(f'{PUBLIC_RULE.replace(PUBLIC_KEY, key, 1)}; the value in {config_path()} is not one')
     return origin, key == PUBLIC_KEY
+
+
+def frame_parent_of(data):
+    """The origin of the key frameParent in lower case; None when the key is absent or null. Raises ConfigError for a
+    value that does not fit PUBLIC_RULE and for the public origin of this server."""
+    value = data.get(FRAME_KEY)
+    if value is None:
+        return None
+    parent = valid_public_origin(value)
+    if parent is None:
+        raise ConfigError(f'{PUBLIC_RULE.replace(PUBLIC_KEY, FRAME_KEY, 1)}; the value in {config_path()} is not one')
+    if parent == public_origin_of(data)[0]:
+        raise ConfigError(f'{FRAME_KEY} in {config_path()} is the public origin of this server; name another origin')
+    return parent
 
 
 def tailnet_of(data):

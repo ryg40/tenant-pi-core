@@ -7,13 +7,13 @@ import type { ContextService, DashboardSnapshot, IntegrationSnapshot, LimitsSnap
 export const NOW = Date.parse("2026-09-22T07:00:00Z");
 export const HOUR = 3_600_000;
 
-export interface ContextInput { used?: number; window?: number; system?: number; estimates?: { sys: number; prompt: number; assistant: number; think: number; tools: number }; nextMove?: NextMove }
+export interface ContextInput { used?: number; window?: number; system?: number; estimates?: { sys: number; prompt: number; assistant: number; think: number; tools: number }; nextMove?: NextMove; handoff?: number }
 /** Build a context service from numbers. The real meter computes the semantic state; the footer only reads it. */
 export function contextStub(input: ContextInput = {}): ContextService {
   const window = "window" in input ? input.window : 272_000, used = "used" in input ? input.used : 72_500, system = input.system ?? 8_000;
   const estimates = input.estimates ?? { sys: system, prompt: 4_000, assistant: 12_000, think: 6_000, tools: 42_500 };
   const s = snapshot("openai-codex/gpt-5.6-sol", used, window, system, estimates, meterDefaults);
-  const state: ContextState = contextState(s, meterDefaults, input.nextMove);
+  const state: ContextState = contextState(s, meterDefaults, input.nextMove, input.handoff);
   return { state: () => state, render: () => [], report: () => `Stage: ${state.stage}; used ${used}`, subscribe: () => () => {}, dispose() {} };
 }
 export const contextUnknown = (): ContextService => contextStub({ used: undefined, window: undefined });

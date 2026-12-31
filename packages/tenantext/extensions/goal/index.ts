@@ -4,6 +4,7 @@ import type { AgentBeforeSettleEvent, ExtensionAPI, ExtensionContext } from "@ea
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { finalAssistantText } from "../next-prompt/report.ts";
 import { handoffRow } from "../../shared/handoff-row.ts";
+import { HANDOFF_LIMIT_EVENT } from "../../src/settings.ts";
 import { handoffOrder, limitFirst, rowLimit } from "./limit.ts";
 import { goalLine } from "./line.ts";
 import {
@@ -218,12 +219,13 @@ export default function goalExtension(pi: ExtensionAPI): void {
     } catch { /* A stale UI must not stop a turn. */ }
   }
 
-  /** Reads the context limit and the role of this terminal, then draws the rows. No caller waits for it. */
+  /** Reads the context limit and the role of this terminal, then draws the rows and gives the limit to the context bar. No caller waits for it. */
   async function readLimit(ctx = ui) {
     if (asking || ctx?.mode !== "tui") return;
     asking = true;
     try { limit = await rowLimit(); } catch { limit = undefined; } finally { asking = false; }
     showRow(ctx);
+    pi.events.emit(HANDOFF_LIMIT_EVENT, limit);
   }
   const followLimit = (ctx?: ExtensionContext) => void readLimit(ctx).catch(() => { /* The session ended meanwhile. */ });
 

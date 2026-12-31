@@ -211,6 +211,47 @@ class Run(unittest.TestCase):
         self.assertIsNotNone(facts)
         self.assertIsNone(facts["host_mem_bytes"])
 
+    def test_the_host_sample_comes_from_the_machine_that_the_setting_names(self):
+        # Defects: the sample of the wrong machine counts, or the output does not say that the host is not known. Each
+        # machine has its own home, and the number in its sample tells which one was read. The fit is tested in Rule.
+        for size, home in enumerate((".", "server", "monitor")):
+            with open(os.path.join(self.folder(home), "sample.json"), "w", encoding="utf-8") as handle:
+                json.dump({"checked_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "state": "ready",
+                           "host": {"available_bytes": size}}, handle)
+        host = {"file": "~/sample.json", "reserve_gib": 0}
+        cases = {"left out": ({}, 1), "null": ({"on": None}, 0), "another machine": ({"on": "monitor"}, 2),
+                 "not connected": ({"on": "asleep"}, None), "no answer in time": ({"on": "slow"}, None)}
+        self.setting({"machines": [{"name": name, "on": "server", "reserve_gb": 0, "disk_gb": 0, "clones": ["~"],
+                                    "host_memory": {**host, **more}} for name, (more, _) in cases.items()]})
+        self.fake_hc('while [ $# -gt 0 ] && [ "$1" != -- ]; do [ "$1" = --on ] && on=$2; shift; done; shift; '
+                     f'[ "$on" = slow ] && exec sleep 60; export HOME="{self.base}/$on"; exec "$@"',
+                     ("server", "monitor", "slow"))
+        self.core()
+        start = time.monotonic()
+        entries = self.run_place()[1]["machines"]
+        self.assertLess(time.monotonic() - start, 15)
+        self.assertEqual({entry["name"]: (entry["facts"]["host_mem_bytes"],
+                                          "host_memory" in [reason["code"] for reason in entry["reasons"]])
+                          for entry in entries}, {name: (size, size is None) for name, (_, size) in cases.items()})
+
+    def test_a_machine_outside_its_open_time_is_no_proposal(self):
+        # Defect: a space goes to a machine that the owner did not open. Each machine gives the same good facts.
+        def utc(seconds):
+            return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + seconds))
+
+        with open(os.path.join(self.base, "answer"), "w", encoding="utf-8") as handle:
+            json.dump(S, handle)
+        self.fake_hc(f"cat {self.base}/answer; exit")
+        self.core()
+        for name, more, codes in (("null", {"open_until": None}, ["closed"]), ("ended", {"open_until": utc(-1)}, ["closed"]),
+                                  ("open", {"open_until": utc(600)}, []), ("without the key", {}, [])):
+            with self.subTest(name):
+                self.setting({"machines": [{"name": "server", "on": "server", "reserve_gb": 0, "clones": ["~"], **more}]})
+                code, result = self.run_place()
+                entry = result["machines"][0]
+                self.assertEqual((code, result["proposal"], [reason["code"] for reason in entry["reasons"]], entry["facts"]),
+                                 (3 if codes else 0, None if codes else "server", codes, S))
+
     def test_bad_input_exits_2(self):
         good = {"name": "desk", "reserve_gb": 4}
         for name, data in (("no JSON", "{"), ("a key two times", '{"machines": [{"name": "desk", "reserve_gb": 9, "reserve_gb": 4}]}'),
@@ -223,6 +264,10 @@ class Run(unittest.TestCase):
                            ("no clones", {"machines": [{**good, "on": "server"}]}),
                            ("host_memory without a reserve", {"machines": [{**good, "host_memory": {"file": "/m"}}]}),
                            ("a relative host file", {"machines": [{**good, "host_memory": {"file": "m", "reserve_gib": 1}}]}),
+                           ("an option as the machine of the host file", {"machines": [
+                               {**good, "host_memory": {"file": "/m", "reserve_gib": 1, "on": "--x"}}]}),
+                           ("an open time of another form", {"machines": [{**good, "open_until": "2026-1-31T12:00:00Z"}]}),
+                           ("false as the open time", {"machines": [{**good, "open_until": False}]}),
                            ("two of one name", {"machines": [good, good]})):
             with self.subTest(name):
                 self.setting(data)

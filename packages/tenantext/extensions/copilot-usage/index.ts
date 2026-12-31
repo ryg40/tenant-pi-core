@@ -20,8 +20,9 @@ export default function copilotUsage(pi: ExtensionAPI) {
 	let settings: CopilotUsageSettings = loadCopilotSettings();
 	let provider: string | undefined;
 	const status = createCopilotStatus({
-		settings: () => settings,
-		detect: () => ({ sources: settings.sources, domain: settings.domain, readPiCredential: () => readStoredCredential("github-copilot"), readPiSettings }),
+		// Read again for each question, so that a change of the file counts from the next request on.
+		settings: () => settings = loadCopilotSettings(undefined, process.env, settings),
+		detect: ({ sources, domain, tokenHosts }) => ({ sources, domain, tokenHosts, readPiCredential: () => readStoredCredential("github-copilot"), readPiSettings }),
 		emit: (event, value) => pi.events.emit(event, value),
 	});
 	let active = false;
@@ -29,7 +30,7 @@ export default function copilotUsage(pi: ExtensionAPI) {
 	const show = (body: string) => { if (active) pi.appendEntry(ENTRY_TYPE, { body }); };
 	const unsubscribe = pi.events.on(COPILOT_REFRESH_EVENT, () => { if (active) void status.refresh(); });
 	pi.on("session_start", (_event, ctx) => {
-		active = true; settings = loadCopilotSettings(); provider = ctx.model?.provider;
+		active = true; provider = ctx.model?.provider;
 		void status.refresh();
 	});
 	pi.on("model_select", (_event, ctx) => { provider = ctx.model?.provider; });
@@ -45,10 +46,9 @@ export default function copilotUsage(pi: ExtensionAPI) {
 		handler: async args => {
 			const command = args.trim() || "report";
 			if (command === "report" || command === "refresh") {
-				settings = loadCopilotSettings();
 				await status.refresh(true);
 				show(status.report());
-			} else show("## /copilot-usage\n\n- `/copilot-usage` or `/copilot-usage report`: probe local credentials and show quota.\n- `/copilot-usage refresh`: same, and update the footer.\n- `/tenantext-doctor`: check and write the local setup.\n\nSettings: `~/.pi/agent/copilot-usage/settings.json` (`mode`: auto, on, off; `sources`; `domain`; `pollSeconds`). Environment: `TENANTEXT_COPILOT_USAGE=auto|on|off`.");
+			} else show("## /copilot-usage\n\n- `/copilot-usage` or `/copilot-usage report`: probe local credentials and show quota.\n- `/copilot-usage refresh`: same, and update the footer.\n- `/tenantext-doctor`: check and write the local setup.\n\nSettings: `~/.pi/agent/copilot-usage/settings.json` (`mode`: auto, on, off; `sources`; `domain`; `tokenHosts`; `pollSeconds`). Environment: `TENANTEXT_COPILOT_USAGE=auto|on|off`.");
 		},
 	});
 }

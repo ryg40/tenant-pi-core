@@ -177,7 +177,8 @@ HAND_MADE = textwrap.dedent("""\
 
 def load_module(path, name):
     # The library of the script beside it: another copy of the skill can have another edition.
-    sys.modules.pop("dummies_lib", None)
+    for shared in ("dummies_lib", "page", "share"):
+        sys.modules.pop(shared, None)
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -1318,12 +1319,13 @@ class LogTests(Sandbox):
                           "**Next:** Push `local-dev` after the approval of the user.", "",
                           "### Jan 2, 2026, 3:07 PM EST | Agent: Claude Code | Model: example/model | Result 2"],
                          lines[older + 1:older + 6])
-        self.assertEqual("[older entries in the log: 1]", lines[-1])
+        self.assertEqual("[older entries that are not shown: 1. --entries 4 shows them]", lines[-1])
         self.assertNotIn("Result 1", result.stdout)
         self.assertNotIn("Update contract", result.stdout)
         self.assertLess(len(result.stdout), len(self.log_file().read_text(encoding="utf-8")) / 2)
         short = self.page("recent", "--project", "demo", "--entries", "1", "--lines", "5").stdout.splitlines()
-        self.assertEqual(["[more lines of this entry in the log: 23]", "", "[older entries in the log: 3]"], short[-3:])
+        self.assertEqual(["[more lines of this entry in the log: 23]", "",
+                          "[older entries that are not shown: 3. --entries 4 shows them]"], short[-3:])
 
     @slow
     def test_check_names_each_rule_that_a_page_breaks(self):
@@ -1418,8 +1420,8 @@ class LogTests(Sandbox):
         self.assertEqual("log: off, no entry\n", result.stdout)
         self.assertEqual([], list(self.work.rglob("DUMMIES.md")))
 
-    def test_scripts_use_the_standard_library_and_no_network(self):
-        allowed = set(sys.stdlib_module_names) | {"dummies_lib"}
+    def test_scripts_use_the_standard_library_and_only_the_share_has_a_network(self):
+        allowed = set(sys.stdlib_module_names) | {"dummies_lib", "page", "share"}
         for script in sorted((SKILL / "scripts").glob("*.py")):
             source = script.read_text(encoding="utf-8")
             with self.subTest(script=script.name):
@@ -1430,8 +1432,9 @@ class LogTests(Sandbox):
                     elif isinstance(node, ast.ImportFrom):
                         modules.add((node.module or "").split(".")[0])
                 self.assertLessEqual(modules, allowed)
-                self.assertFalse(modules & {"urllib", "http", "socket", "ssl", "requests"})
-        self.assertEqual({"dummies_lib.py", "page.py", "state.py"}, {path.name for path in (SKILL / "scripts").glob("*.py")})
+                if script.name != "share.py":
+                    self.assertFalse(modules & {"urllib", "http", "socket", "ssl", "requests"})
+        self.assertEqual({"dummies_lib.py", "page.py", "share.py", "state.py"}, {path.name for path in (SKILL / "scripts").glob("*.py")})
 
     def test_heading_and_capitals_rules_of_the_module(self):
         page = load_module(PAGE, "dummies_page")

@@ -4,6 +4,7 @@ import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { renderFakeCursor } from "@earendil-works/pi-tui";
@@ -46,6 +47,53 @@ test("writers in parallel lose no input, and the store is private to the user", 
     assert.equal(statSync(dir).mode & 0o777, 0o700);
     assert.equal(statSync(join(dir, DATABASE_NAME)).mode & 0o777, 0o600);
   }
+});
+
+test("a clear leaves no piece of a prompt in the files of the store, beside another open session and after a clear of an older version", () => {
+  const word = "Zq7Xv9Kw4Jp";
+  // The index keeps pieces of three characters in small letters.
+  const pieces = [word, word.toLowerCase()].flatMap((form) => Array.from({ length: form.length - 2 }, (_, at) => form.slice(at, at + 3)));
+  for (const older of [false, true]) {
+    const dir = mkdtempSync(join(tmpdir(), "recall-clear-"));
+    const left = () => readdirSync(dir).flatMap((name) => {
+      const bytes = readFileSync(join(dir, name));
+      return pieces.filter((piece) => bytes.includes(piece)).map((piece) => `${name}: ${piece}`);
+    });
+    const store = new RecallStore(dir);
+    const other = new RecallStore(dir);
+    for (let n = 0; n < 50; n++) store.add({ text: `line ${n} ${n * 17}`, timestamp: n });
+    other.add({ text: `my login is ${word} please use it`, timestamp: 99 });
+    assert.notDeepEqual(left(), []);
+    if (older) {
+      const old = new DatabaseSync(join(dir, DATABASE_NAME));
+      old.exec("PRAGMA secure_delete = ON; DELETE FROM recall_items; DELETE FROM inputs; PRAGMA wal_checkpoint(TRUNCATE)");
+      old.close();
+      assert.notDeepEqual(left(), [], "the fault of the older version");
+    }
+    const clean = store.clear();
+    assert.deepEqual(left(), [], "both sessions open");
+    assert.equal(clean, true);
+    assert.deepEqual(other.query("", 9), []);
+    other.add({ text: "a later prompt", timestamp: 100 });
+    assert.equal(store.query("later", 9).length, 1);
+    store.close();
+    other.close();
+    assert.deepEqual(left(), [], "both sessions closed");
+  }
+});
+
+test("a clear beside a session that reads deletes all prompts, and says that pieces can be left", () => {
+  const dir = mkdtempSync(join(tmpdir(), "recall-busy-"));
+  const store = new RecallStore(dir);
+  store.add({ text: "an invented prompt", timestamp: 1 });
+  const other = new DatabaseSync(join(dir, DATABASE_NAME));
+  other.exec("BEGIN; SELECT count(*) FROM inputs");
+  assert.equal(store.clear(), false, "a reader holds an older state");
+  assert.deepEqual(store.query("", 9), []);
+  other.exec("COMMIT");
+  assert.equal(store.clear(), true);
+  other.close();
+  store.close();
 });
 
 // A fake editor with the empty-line form of the pi-tui editor and a native history.

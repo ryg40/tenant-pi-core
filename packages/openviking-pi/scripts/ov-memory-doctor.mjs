@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// The tenant-pi kit changed this file: Queued writes of this connection and of other destinations. See ../README.md.
 
 /**
  * Client-side diagnostics for the pi extension.
@@ -42,6 +43,7 @@ import {
   sweepEnv,
 } from "../shared/doctor-core.mjs";
 import { expandHome as expandTilde } from "../shared/home.mjs";
+import { DESTINATION_NAME, destinationPendingDir, pendingBase } from "../lib/pending-destination.mjs";
 import { defaultLedgerDir } from "../lib/recall-ledger.mjs";
 
 const PLUGIN_ROOT = resolvePath(dirname(fileURLToPath(import.meta.url)), "..");
@@ -128,6 +130,14 @@ function newestJson(dir) {
   }
 }
 
+function destinationFolders(dir) {
+  try {
+    return readdirSync(dir, { withFileTypes: true }).filter((item) => item.isDirectory() && DESTINATION_NAME.test(item.name)).map((item) => join(dir, item.name));
+  } catch {
+    return [];
+  }
+}
+
 function checkActivity(report, cfg, connection) {
   report.section("Recent activity");
   const ledgerDir = defaultLedgerDir();
@@ -135,9 +145,12 @@ function checkActivity(report, cfg, connection) {
   if (ledgers?.count) report.info(`${ledgers.count} recall ledger(s) in ${homeShort(ledgerDir)}; newest ${fmtAge(ledgers.newest)}`);
   else if (cfg.recallLedger) report.info(`no recall ledger in ${homeShort(ledgerDir)} yet — no pi session has recalled with this extension`);
 
-  const pendingDir = process.env.OPENVIKING_PENDING_DIR || join(homedir(), ".openviking", "pending");
+  const pendingDir = destinationPendingDir(cfg);
   const pending = newestJson(pendingDir);
   if (pending?.count) report.info(`${pending.count} queued write(s) in ${homeShort(pendingDir)}, newest ${fmtAge(pending.newest)} — replayed at the next session start`);
+  const waiting = [pendingBase(), ...destinationFolders(pendingBase())].filter((dir) => dir !== pendingDir)
+    .reduce((sum, dir) => sum + (newestJson(dir)?.count ?? 0), 0);
+  if (waiting) report.info(`${waiting} queued write(s) for another server, account, user or auth mode, or with no known destination; this connection (${homeShort(pendingDir)}) does not send them`);
   if (connection?.summary?.reachable === false) report.info("captures that fail are queued on disk and replayed at the next session start");
 
   if (!cfg.debugLogPath) return;

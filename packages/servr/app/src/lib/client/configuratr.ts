@@ -1,5 +1,5 @@
 // The Configuratr reads and writes of the app page. The route chunk imports this module; the shell does not.
-// The reads: GET /api/v1/configuratr/inventory and /api/v1/configuratr/explanations/<id> (packages/servr/api/openapi.json).
+// The reads: GET /api/v1/configuratr/inventory, /known and /explanations/<id> (packages/servr/api/openapi.json).
 // The writes are the POST routes of the classic page (packages/servr/server/web/configuratr.js), with the same bodies:
 // /api/configuratr/preview and /save ({file, key, entry?, value} and, for a save, the version of the preview),
 // /api/configuratr/skills/preview and /skills/save ({changes, version}) and /api/configuratr/snapshot ({}). The server
@@ -96,6 +96,16 @@ export type ConfiguratrSnapshotButton = typeof ConfiguratrSnapshotButton.Type;
 export const ConfiguratrHarness = Schema.Struct({ id: Harness, short: Text, levels: Schema.Array(Text), lowest: MaybeText });
 export type ConfiguratrHarness = typeof ConfiguratrHarness.Type;
 
+// The names that the programs of one harness and the model table give now (server/configuratr_known.py).
+export const ConfiguratrKnownList = Schema.Struct({
+	harness: Harness,
+	short: Schema.Array(Text),
+	herdr: Schema.Array(Text),
+	groups: Schema.Array(Schema.Struct({ provider: Text, models: Schema.Array(Text) }))
+});
+export type ConfiguratrKnownList = typeof ConfiguratrKnownList.Type;
+export const ConfiguratrKnown = Schema.Struct({ lists: Schema.Array(ConfiguratrKnownList) });
+
 export const ConfiguratrInventory = Schema.Struct({
 	edit: Schema.Boolean,
 	host: Text,
@@ -117,7 +127,8 @@ export const ConfiguratrInventory = Schema.Struct({
 	skillsOff: Schema.optionalKey(MaybeText),
 	snapshotButton: Schema.optionalKey(ConfiguratrSnapshotButton)
 });
-export type ConfiguratrInventory = typeof ConfiguratrInventory.Type;
+// `known`: the lists of their own read, which the page adds when they are there.
+export type ConfiguratrInventory = typeof ConfiguratrInventory.Type & { known?: readonly ConfiguratrKnownList[] };
 
 export const ConfiguratrExplanation = Schema.Struct({
 	id: Text,
@@ -165,6 +176,9 @@ export type SaveAnswer = typeof SaveAnswer.Type;
 export const INVENTORY_PATH = '/api/v1/configuratr/inventory';
 export const getConfiguratrInventory = (options?: RequestOptions) =>
 	getJson(INVENTORY_PATH, decoder(ConfiguratrInventory), options);
+// It runs programs of the harnesses, so the page asks after its first paint.
+export const getConfiguratrKnown = (options?: RequestOptions) =>
+	getJson('/api/v1/configuratr/known', decoder(ConfiguratrKnown), options);
 export const getConfiguratrExplanation = (id: string, options?: RequestOptions) =>
 	getJson(`/api/v1/configuratr/explanations/${encodeURIComponent(id)}`, decoder(ConfiguratrExplanation), options);
 

@@ -50,10 +50,12 @@ import zlib
 import app_build
 import artifactr_store as store_lib
 import band_counts
+import configuratr_known
 import configuratr_page
 import configuratr_snapshot
 import configuratr_skills
 import configuratr_write
+import edition
 import walkr_front
 import events
 import local_sockets
@@ -106,6 +108,7 @@ STATIC = {
     'band-counts.js': 'text/javascript; charset=utf-8',
     'session-guard.js': 'text/javascript; charset=utf-8',
     'noscript.css': 'text/css; charset=utf-8',
+    'frame-links.js': 'text/javascript; charset=utf-8',
     'index.js': 'text/javascript; charset=utf-8',
     'live.js': 'text/javascript; charset=utf-8',
     'viewer.js': 'text/javascript; charset=utf-8',
@@ -289,6 +292,16 @@ def page_scripts(handler, scripts):
 
 def text(status, message):
     return Answer(status, (message + '\n').encode('utf-8'))
+
+
+# The query of an address in a log text: from the `?`, also one that is percent-encoded, to the end of the text. An
+# address with spaces is not valid, so the end of the address is not known. Only the HTTP version at the end stays.
+QUERY_TEXT = re.compile(r'(?:\?|%(?:25)*3f).*?( HTTP/[0-9]\.[0-9])?$', re.IGNORECASE | re.DOTALL)
+
+
+def without_query(text):
+    """The text with nothing after the `?` of an address, for a log line: a query can hold a search text."""
+    return QUERY_TEXT.sub(lambda match: match.group(1) or '', text, count=1)
 
 
 def log(message):
@@ -577,6 +590,20 @@ def private_page(body, policy=PAGE_POLICY, title=None):
             + contents + '</div></body>' + end)
     answer = page(body, policy=policy)
     answer.headers['Cache-Control'] = 'private, no-cache'
+    return answer
+
+
+def framed_page(handler, answer):
+    """The answer of a page of FRAME_ROUTES. For a public request with the key frameParent, its policy names that one
+    origin in place of 'none', and its head loads the script that opens each link to another page in a new tab. Each
+    other answer stays as it is."""
+    parent = handler.server.frame_parent if public_of(handler) else None
+    if parent is None or answer.status != 200:
+        return answer
+    policy = answer.headers['Content-Security-Policy']
+    answer.headers['Content-Security-Policy'] = policy.replace("frame-ancestors 'none'", f'frame-ancestors {parent}')
+    script = f'<script src="{static_url("frame-links.js")}"></script>\n</head>'
+    answer.body = answer.body.replace(b'</head>', script.encode('utf-8'), 1)
     return answer
 
 
@@ -946,6 +973,16 @@ def configuratr_explanation(handler, match):
         return json_error(404, 'NOT_FOUND', 'No explanation of the Configuratr page has this id.')
     body = json.dumps(configuratr_page.explanation(found), ensure_ascii=False)
     return Answer(200, body.encode('utf-8'), 'application/json')
+
+
+def configuratr_known_read(handler, match):
+    """GET /api/v1/configuratr/known: the known values of the model fields (configuratr_known.py), kept as the
+    inventory is. The public address has no field to edit: its answer is empty and runs no program."""
+    lists = []
+    if local_request(handler):
+        where = configuratr_page.places(read_config_object())
+        lists = list(handler.server.configuratr_known.read(where['kit'], where['profile'])['items'].values())
+    return Answer(200, json.dumps({'lists': lists}, ensure_ascii=False).encode('utf-8'), 'application/json')
 
 
 # The writes of the Configuratr page: path -> action. They are not in ROUTES, so a public request and a request of the
@@ -1362,6 +1399,9 @@ def walkr_page(handler, match):
     1. foreign_page, on the headers only: 403. For a public request, Origin and Referer must name the public
        origin. Its page links to /walkr: a click there is a request of this server's
        page, and the page cannot be framed (PAGE_POLICY), so a foreign page cannot make that click.
+       The one exception is the origin of the key frameParent, on the pages of FRAME_ROUTES.
+       It can lead the user to such a click, and the click can start the Walkr server.
+       It can neither read nor frame the Walkr page, which itself sends `frame-ancestors 'none'` (compare-server.js).
     2. CHECK_SLOTS: 503 at once when CHECKS requests run the user check now.
     3. peer_refusal: on Linux, the TCP tables must name the user of this server for the client socket: 403. The slot
        goes back before the next step.
@@ -2265,6 +2305,7 @@ ROUTES = (
     (re.compile(r'/api/v1/artifactr/changes'), artifactr_changes),
     (re.compile(r'/api/v1/configuratr/inventory'), configuratr_inventory),
     (re.compile(r'/api/v1/configuratr/explanations/(?P<id>[^/]+)'), configuratr_explanation),
+    (re.compile(r'/api/v1/configuratr/known'), configuratr_known_read),
 ) + (phone_routes.ROUTES if phone_routes is not None else ())
 # The JSON reads below /api/v1/ (packages/servr/api/openapi.json) and the pages that each one serves. A read has the
 # address and sign-in rules of its pages: it joins PUBLIC_ROUTES and TAILNET_ROUTES when one of its pages is in them.
@@ -2285,6 +2326,7 @@ API_PAGES = {
     artifactr_changes: (index, archive_page),
     configuratr_inventory: (configuratr,),
     configuratr_explanation: (configuratr,),
+    configuratr_known_read: (configuratr,),
 }
 if phone_routes is not None:
     API_PAGES[phone_routes.chat_terminals] = (phone_routes.chat_list,)
@@ -2295,6 +2337,9 @@ PUBLIC_ROUTES = frozenset((root, index, archive_page, browse, walkr_page, memory
                            artifact, viewer, download, api_state, static, app_file))
 if phone_routes is not None:
     PUBLIC_ROUTES |= phone_routes.PUBLIC_ROUTES
+# The pages that the origin of the key frameParent may show in a frame (framed_page); web/frame-links.js names the same
+# paths. Each other page, also a new one, keeps frame-ancestors 'none'.
+FRAME_ROUTES = frozenset((index,)) | (phone_routes.FRAME_ROUTES if phone_routes is not None else frozenset())
 PUBLIC_ROUTES |= {read for read, served in API_PAGES.items() if any(page in PUBLIC_ROUTES for page in served)}
 
 
@@ -2529,8 +2574,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         super().log_error(format, *args)
 
+    def send_error(self, code, message=None, explain=None):
+        # For a request line that is not valid, the message quotes the line or its last word, which can be a part of a
+        # search text. It goes into the log and into the answer.
+        super().send_error(code, message and message.partition(' (')[0], explain)
+
     def log_message(self, format, *args):
-        # The path of the Compare page and of its frames holds the page secret: the log never holds it.
+        # The path of the Compare page and of its frames holds the page secret: the log never holds it. The query of
+        # an address can hold a search text: the request line is an argument.
+        args = tuple(without_query(value) if isinstance(value, str) else value for value in args)
         log(walkr_front.mask(self.address_string() + ' ' + format % args))
 
     def send(self, answer, body=True):
@@ -2625,7 +2677,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         for pattern, handler in ROUTES:
             match = pattern.fullmatch(path)
             if match:
-                return handler(self, match)
+                answer = handler(self, match)
+                return framed_page(self, answer) if handler in FRAME_ROUTES else answer
         return not_found()
 
     def events(self):
@@ -2648,7 +2701,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             result = self.route()
         except Exception as error:  # one failed request must not stop the server
-            log(walkr_front.mask(f'error: {type(error).__name__}: {error}'))
+            log(walkr_front.mask(without_query(f'error: {type(error).__name__}: {error}')))
             result = text(500, 'server error')
         if result is None:
             # The route wrote its own answer (an event stream, a WebSocket): the connection ends with it.
@@ -2710,7 +2763,8 @@ class Server(QuietDrops, http.server.ThreadingHTTPServer):
     request_queue_size = 128
 
     def __init__(self, port, store, hub=None, memory=None, public=None, logins=None, cli_token='', public_site=True,
-                 tailnet_conflict=None, rail=None, rail_host_name=None, app_pages=()):
+                 tailnet_conflict=None, rail=None, rail_host_name=None, app_pages=(), push_key=None,
+                 frame_parent=None):
         self.store = str(store)
         # The admin login (login.Logins) and the local CLI token of this run.
         self.logins = logins
@@ -2719,18 +2773,20 @@ class Server(QuietDrops, http.server.ThreadingHTTPServer):
         # for the old key walkrPublicOrigin (the Walkr page only).
         self.public = public
         self.public_site = public_site
+        # The origin that may show the pages of FRAME_ROUTES in a frame (the key frameParent), or None.
+        self.frame_parent = frame_parent
         # The last known conflicting serve host (tailnet_read), kept blocked across config read errors.
         self.tailnet_lock = threading.Lock()
         self.tailnet_conflict_host = tailnet_conflict
         # The event channel (events.py) and the child process of the Memory section (memory_front.py).
         self.hub = hub
         self.memory = memory
-        # The optional phone state (chat sockets, terminals, screens, devices, push, queue and owner rail).
+        # The optional phone state (chat sockets, terminals, screens, push, queue and owner rail).
         self.rail = rail
         # The label of the producer host on each owner row (config key ownerRailHostName), or None.
         self.rail_host_name = rail_host_name
         if phone_routes is not None:
-            phone_routes.init_server(self)
+            phone_routes.init_server(self, push_key)
         # The last read of the store (see listing).
         self.listing_lock = threading.Lock()
         self.listed = None
@@ -2741,6 +2797,8 @@ class Server(QuietDrops, http.server.ThreadingHTTPServer):
         self.walkr_waiting = band_counts.WalkrWaiting(installed=walkr_front.installed)
         # The last inventory of the kit for the Configuratr page (configuratr_page.Inventory).
         self.configuratr = configuratr_page.Inventory()
+        # The last known values of its model fields, kept in the same way.
+        self.configuratr_known = configuratr_page.Inventory(run=configuratr_known.read)
         # Prepare the static snapshot before serving the first page.
         static_files()
         self.module_graph = build_module_graph(WEB)
@@ -2923,6 +2981,21 @@ def public_origin(data=None, error=None):
     return origin, site
 
 
+def frame_parent(data, error):
+    """The origin of the config key frameParent (store_lib.frame_parent_of), derived from the startup config snapshot,
+    or None when it is absent or not valid (one log line): then no other origin may frame a page."""
+    if error is not None:
+        return None
+    try:
+        parent = store_lib.frame_parent_of(data)
+    except store_lib.ConfigError as config_error:
+        log(f'frame parent off: {config_error}')
+        return None
+    if parent:
+        log(f'frame parent {parent}: it may show Commandr and Artifactr of the public origin in a frame')
+    return parent
+
+
 def tailnet_log(public, data=None, error=None):
     """One line in the log at the start when a tailnet key is set (configured, invalid or conflicting with
     publicOrigin or walkrPublicOrigin), or a `tailnet serve host off` line when the configuration file cannot be read
@@ -3019,6 +3092,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description='servr, the local tenant-servr server')
     parser.add_argument('--port', type=int, required=True)
     args = parser.parse_args(argv)
+    # Before the first child and thread: no program that this server starts can inherit the key. Web Push gets it below.
+    push_key = os.environ.pop(edition.PRIVATE_ENV, None)
     # SIGUSR1 writes the stack of each thread to the log: the CLI sends it when the server gives no /healthz answer.
     faulthandler.register(signal.SIGUSR1)
     store = store_lib.store_dir()
@@ -3040,7 +3115,8 @@ def main(argv=None):
     rail_host = owner_rail_host_name(config_data, config_error) if phone_routes is not None else None
     server = Server(args.port, store, memory=memory, public=public, logins=logins, public_site=public_site,
                     tailnet_conflict=conflict_host, rail=rail, rail_host_name=rail_host,
-                    app_pages=app_pages_setting(config_data, config_error))
+                    app_pages=app_pages_setting(config_data, config_error), push_key=push_key,
+                    frame_parent=frame_parent(config_data, config_error))
     server.app_manager.current()
     if phone_routes is not None:
         phone_routes.startup_log(server)
@@ -3079,6 +3155,8 @@ def main(argv=None):
         if phone_routes is not None:
             phone_routes.stop_before_hub(server)
         server.configuratr.stop()
+        server.configuratr_known.stop()
+        configuratr_known.stop()
         # Each client of the event channel gets the stop event; its thread has a moment to send it.
         watched = hub.watched()
         hub.close()

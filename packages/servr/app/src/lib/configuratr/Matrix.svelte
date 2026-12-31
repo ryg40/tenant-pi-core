@@ -6,7 +6,7 @@
 	import Control from './Control.svelte';
 	import { cellBusy, draftValue, isChanged, openDraft, type CellRecord } from './drafts.ts';
 	import type { ConfiguratrHarness } from '../client/configuratr.ts';
-	import { cellsOf, isReadOnly, matchesCell, type Cell, type Group, type Harness, type Row } from './matrix.ts';
+	import { cellsOf, isReadOnly, matchesCell, notKnown, type Cell, type Group, type Harness, type Row } from './matrix.ts';
 	import SaveBox from './SaveBox.svelte';
 	import type { Editing } from './types.ts';
 
@@ -58,6 +58,8 @@
 		if (failure) return { sign: '!', words: failure, tone: 'cfm-error' };
 		if (cells.some(hasDraft)) return { sign: '◆', words: 'A draft is open', tone: 'cfm-warn' };
 		if (cells.some(isSaved)) return { sign: '✓', words: 'Saved', tone: 'cfm-ok' };
+		const odd = cells.map(notKnown).find(Boolean);
+		if (odd) return { sign: '!', words: odd, tone: 'cfm-warn' };
 		if (row.differs) return { sign: '≠', words: 'The harnesses differ', tone: 'cfm-warn' };
 		if (isReadOnly(row)) return { sign: 'RO', words: 'Read-only', tone: '' };
 		return { sign: 'ok', words: 'Editable, no difference', tone: 'cfm-ok' };
@@ -91,17 +93,19 @@
 	{@const status = unknown ? 'Save result unknown' : full(cell)}
 	{@const failure = failureOf(cell)}
 	{@const locked = cell.access.kind === 'lock'}
+	{@const odd = draft || unknown ? '' : notKnown(cell)}
 	{@const now = own && isChanged(own) ? draftValue(own) : cell}
 	<button
 		type="button"
 		class="cfm-cell cfm-{unknown ? 'error' : draft ? 'draft' : cell.look}"
 		class:cfm-locked={locked}
+		class:cfm-odd={!!odd}
 		class:cfm-just={isSaved(cell) && !draft && !failure && !unknown}
 		class:cfm-failed={!!failure || unknown}
 		aria-haspopup="dialog"
 		aria-expanded={editing.openId === cell.id}
-		aria-label="{cell.name}: {status}{locked ? ', read-only' : ''}{draft && !unknown ? ', draft not saved' : ''}{failure ? `. ${failure}` : ''}"
-		title="{status}{cell.access.kind === 'lock' ? `. ${cell.access.reason}` : ''}{failure ? `. ${failure}` : ''}"
+		aria-label="{cell.name}: {status}{locked ? ', read-only' : ''}{draft && !unknown ? ', draft not saved' : ''}{failure ? `. ${failure}` : ''}{odd ? `. ${odd}` : ''}"
+		title="{status}{cell.access.kind === 'lock' ? `. ${cell.access.reason}` : ''}{failure ? `. ${failure}` : ''}{odd ? `. ${odd}` : ''}"
 		onclick={() => clicked(row, cell)}
 	>
 		{#if draft && !unknown}<span class="cfm-mark" aria-hidden="true">◆</span>{/if}
@@ -132,7 +136,7 @@
 				{#if shown}
 					<div class="cfm-control">
 						<Control
-							control={shown.control}
+							control={cell.access.control}
 							value={shown.value}
 							label={cell.name}
 							{harnesses}
@@ -142,6 +146,7 @@
 						/>
 					</div>
 				{/if}
+				{#if notKnown(cell)}<p class="cfm-small cfm-warn">{notKnown(cell)}</p>{/if}
 			{/if}
 			{#if !locked || unknown}<SaveBox id={cell.id} {editing} />{/if}
 		</div>

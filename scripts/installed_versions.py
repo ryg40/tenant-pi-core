@@ -105,8 +105,17 @@ def checkout(root):
 
 def plugin(home, root):
     """The versions of the Claude Code plugin in the records of its installations (the user folder and each account of
-    claude-account, which can share one record), and the version in the checkout. A folder without it is named."""
-    folders = [home / ".claude", *sorted((home / ".local/state/claude-accounts").glob("[0-9]*"))]
+    claude-account with a record of its own), and the version in the checkout. A folder without it is named.
+
+    The active account uses ~/.claude. Another one gets a link to ~/.claude/plugins at each start (claude1 to claude3),
+    but not over a real `plugins` folder in its own folder. So only such a folder is a record of its own."""
+    store = home / ".local/state/claude-accounts"
+    try:
+        active = json.loads((store / "state.json").read_text())["active"]
+    except (OSError, ValueError, KeyError, TypeError):
+        active = None
+    folders = [home / ".claude", *(path.parent for path in sorted(store.glob("[0-9]*/plugins"))
+                                   if not path.is_symlink() and path.parent.name != active)]
     versions, without = set(), []
     for folder in filter(Path.is_dir, folders):
         found = set()

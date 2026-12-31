@@ -341,8 +341,9 @@ class Move(unittest.TestCase):
                 self.assertEqual(code, 0, err)
                 run, = core.did("run")
                 program = run[run.index("env") + 1:]
-                self.assertEqual(program[:4], ("OPENVIKING_RECALL_COMPRESS=off", *want[harness][:3]))
-                self.assertEqual(options(program[4:]), options(want[harness][3:]))
+                wrapper = os.path.join(move.spawn.HERE, "credsync-launch.sh")
+                self.assertEqual(program[:6], ("OPENVIKING_RECALL_COMPRESS=off", "/bin/sh", wrapper, *want[harness][:3]))
+                self.assertEqual(options(program[6:]), options(want[harness][3:]))
                 self.assertIn("herdr.space=sp1", run)  # the space that exists, not a second one of that name
                 with open(os.path.join(self.home, "state", "panes", "t99.json")) as f:
                     record = json.load(f)

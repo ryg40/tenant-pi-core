@@ -377,7 +377,7 @@ except (ValueError, OSError, RuntimeError) as error:
     sys.exit("install: " + str(error))
 PY
 ) || exit 2
-export kit mode name shell modules runtime_choice runtime replace dummies plugin claude_aws adopt aws_modules claude_edition
+export kit mode name shell modules runtime_choice runtime replace dummies plugin claude_aws adopt aws_modules claude_edition agy_edition
 # Python handles JSON and shell quoting; prompts remain plain POSIX sh.
 helper() {
 dry_run=$dry_run python3 - "$1" <<'PY'
@@ -530,8 +530,11 @@ try:
     herdr_role_set_link = home / '.local/bin/herdr-role-set'
     herdr_place_script = kit / 'packages/tenantext/skills/herdr/scripts/place.py'
     herdr_place_link = home / '.local/bin/herdr-place'
+    model_place_script = kit / 'packages/tenantext/skills/herdr/scripts/model_place.py'
+    model_place_link = home / '.local/bin/model-place'
     herdr_cli_links = {link: script for link, script in ((herdr_role_set_link, herdr_role_set_script),
-                                                         (herdr_place_link, herdr_place_script)) if script.is_file()}
+                                                         (herdr_place_link, herdr_place_script),
+                                                         (model_place_link, model_place_script)) if script.is_file()}
     # The Pi commands of the herdr skill: Pi names a prompt after its file, so each command gets a link under its plain
     # name and one under the name of the Claude Code plugin, tenantext:<command>. Pi loads one prompt for each real file,
     # so the plain name links to the file of the skill and the plugin name to the copy in shared/commands, which a Pi-only
@@ -572,6 +575,13 @@ try:
     # screen opens with no shell question. --help or -h prints the kit part, and the help of the runtime follows.
     # scripts/kit_inventory.py (launcher_state) checks the setup and account lines for an upgrade.
     installer = shlex.quote(str(kit / 'install.sh'))
+    credsync = shlex.quote(str(kit_commands.CREDSYNC_LAUNCH))
+    agy_help, agy_start = [], []
+    if os.environ.get('agy_edition') == 'yes':
+        # The one start of agy by a command of the kit. It stands before the exports: agy gets nothing of the Pi profile.
+        agy_help = ['  agy       start Antigravity CLI, with the record of starts of credsync']
+        agy_start = ['if [ "${1-}" = agy ]; then', '  shift', '  [ ! -r ' + credsync + ' ] || exec /bin/sh ' + credsync + ' agy "$@"',
+                     '  exec agy "$@"', 'fi']
     launcher_case = ['case ${1-} in',
         '  --setup)',
         '    shift',
@@ -585,14 +595,20 @@ try:
         '    printf \'%s\\n\' ' + ' '.join(shlex.quote(line) for line in (
             'tenant-pi profile: ' + name, '  kit:      ' + str(kit), '  runtime:  ' + choice,
             '  --setup   open the installer screen and', '            change the settings of this profile',
-            '  account   sign in to Claude, Codex or Antigravity; switch Claude or Codex accounts (account help)', '')) + ' ;;',
+            '  account   sign in to Claude, Codex or Antigravity; switch Claude or Codex accounts (account help)',
+            *agy_help, '')) + ' ;;',
         'esac']
     chat_extension = r'''# Keep Pi's help, metadata and commands that need the first argument unchanged.
 case ${1-} in
   --help|-h|--version|-v|--list-models|auth|install|uninstall|remove|update|list|\
-  config|doctor|mcp) ;;
+  config|doctor|mcp|--agent-dir) ;; # Pi takes a command also behind --agent-dir <folder>, but not behind --agent-dir=<folder>.
   *)
-    tenant_chat_extension=${HERDR_APP_HOME:-"$HOME/.config/herdr-app"}/mods/chat-pane/pi-session.js
+    # Two files name the Pi of an hc terminal to a chat page: that of Pi Roam and that of the Herdr app. One Pi can load both.
+    # Only an absolute XDG_DATA_HOME or HOME counts: a relative one would load a file of the working folder.
+    tenant_roam_chat=
+    case ${HOME-} in /*) tenant_roam_chat=$HOME/.local/share/tenant.hc-start/pi-chat.ts ;; esac
+    case ${XDG_DATA_HOME-} in /*) tenant_roam_chat=$XDG_DATA_HOME/tenant.hc-start/pi-chat.ts ;; esac
+    tenant_app_chat=${HERDR_APP_HOME:-"$HOME/.config/herdr-app"}/mods/chat-pane/pi-session.js
     tenant_chat_missing() {
       while [ "$#" -gt 0 ]; do
         case $1 in
@@ -609,19 +625,19 @@ case ${1-} in
       done
       return 0
     }
-    if [ -n "${HC_TERMINAL_ID-}" ] && [ -f "$tenant_chat_extension" ] && [ -r "$tenant_chat_extension" ] &&
-       tenant_chat_missing "$@"; then
-      set -- --extension "$tenant_chat_extension" "$@"
-    fi ;;
+    # The last one is the first argument.
+    for tenant_chat_extension in "$tenant_roam_chat" "$tenant_app_chat"; do
+      if [ -n "${HC_TERMINAL_ID-}" ] && [ -f "$tenant_chat_extension" ] && [ -r "$tenant_chat_extension" ] &&
+         tenant_chat_missing "$@"; then
+        set -- --extension "$tenant_chat_extension" "$@"
+      fi
+    done ;;
 esac'''
-    launch_text = '\n'.join(['#!/bin/sh', launcher_mark, '# tenant-pi runtime: ' + choice,
+    launch_text = '\n'.join(['#!/bin/sh', launcher_mark, '# tenant-pi runtime: ' + choice, *agy_start,
         'export PI_CODING_AGENT_DIR=' + shlex.quote(str(profile)),
         'unset PI_CODING_AGENT_SESSION_DIR',
         kit_commands.path_line(home, runtime), *okknow_path, *launcher_case, chat_extension,
-        'if [ -r ' + shlex.quote(str(kit / 'packages/tenantext/skills/herdr/scripts/credsync-launch.sh')) + ' ] && { [ -e .credsync.json ] || [ "${TENANT_CREDSYNC_PID-}" = "$$" ]; }; then',
-        '  exec /bin/sh ' + shlex.quote(str(kit / 'packages/tenantext/skills/herdr/scripts/credsync-launch.sh')) + ' ' + shlex.quote(str(runtime)) + ' "$@"',
-        'fi',
-        'exec ' + shlex.quote(str(runtime)) + ' "$@"', ''])
+        *kit_commands.start_lines(runtime), ''])
     if shell == 'none':
         kit_commands.check_isolation(home, profile)
     else:
@@ -1392,7 +1408,7 @@ if command -v herdr >/dev/null 2>&1; then
 else
   echo "herdr:   no herdr command on PATH, so no Herdr Pi integration"
 fi
-# The links of the herdr skill: herdr-role-set (the Start helper of the Herdr app), herdr-place (the machine for a new space) and the Pi commands of the profile.
+# The links of the herdr skill: herdr-role-set (the Start helper of the Herdr app), herdr-place (the machine for a new space), model-place (the systems with room for a model) and the Pi commands of the profile.
 herdr_links_failed=no
 helper herdr-links || herdr_links_failed=yes
 # The three Pi package links of packages/tenantext for the Claude Code status line and package checks.
@@ -1641,7 +1657,7 @@ if [ "$okknow_failed" = yes ]; then
   exit 1
 fi
 if [ "$herdr_links_failed" = yes ]; then
-  echo 'install: the herdr links (herdr-role-set, herdr-place and the Pi commands) failed; the profile and the alias are in place' >&2
+  echo 'install: the herdr links (herdr-role-set, herdr-place, model-place and the Pi commands) failed; the profile and the alias are in place' >&2
   exit 1
 fi
 if [ "$tenantext_links_failed" = yes ]; then

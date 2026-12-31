@@ -34,6 +34,12 @@ class RepositoryCase(unittest.TestCase):
         self.root = Path(self.temp.name) / "repo"
         self.root.mkdir()
         self.notes = Path(self.temp.name) / "notes.md"
+        # The publisher needs a filled list of private words; this word is invented.
+        self.deny = Path(self.temp.name) / "words.deny"
+        self.deny.write_text("# words of the test\ninvented-private-word\n")
+        patch = mock.patch.dict(os.environ, {"SCAN_LOCAL_DENY": str(self.deny)})
+        patch.start()
+        self.addCleanup(patch.stop)
         git(self.root, "init", "-q", "-b", "main")
         git(self.root, "config", "user.email", "test@example.invalid")
         git(self.root, "config", "user.name", "test")
@@ -297,6 +303,48 @@ class CheckSetTests(PublisherFixture, RepositoryCase):
             self.invoke("stamp")
         self.assertEqual(self.calls(), [])
         self.assertEqual(before, git(self.root, "show-ref"))
+
+    def test_release_without_a_filled_word_list_is_refused_and_writes_nothing(self):
+        # Defect: with no list, or an empty one, no check finds a private name, and the release went out.
+        self.make_stamp()
+        before = git(self.root, "show-ref")
+        own = self.root / ".local/host-values.deny"
+        own.parent.mkdir()
+        (self.root / ".git/info/exclude").write_text(".local/\n")
+
+        def refused():
+            for push in (False, True):
+                with self.assertRaises(SystemExit) as stopped:
+                    self.invoke("stamp", push=push)
+                self.assertNotIn(stopped.exception.code, (None, 0))
+                self.assertEqual(before, git(self.root, "show-ref"))
+                self.assertFalse(self.notes.exists())
+
+        with self.subTest("the named list has no pattern"):
+            self.deny.write_text("# only a comment\n\n   \n")
+            refused()
+        with self.subTest("the named list is a pipe, which only one reader gets"):
+            read_end, write_end = os.pipe()
+            self.addCleanup(os.close, read_end)
+            os.write(write_end, b"invented-private-word\n")
+            os.close(write_end)
+            with mock.patch.dict(os.environ, {"SCAN_LOCAL_DENY": f"/dev/fd/{read_end}"}):
+                refused()
+        with self.subTest("the named list is missing, the list of the checkout is filled"):
+            self.deny.unlink()
+            own.write_text("invented-private-word\n")
+            refused()
+        with mock.patch.dict(os.environ):
+            del os.environ["SCAN_LOCAL_DENY"]
+            with self.subTest("the list of the checkout has no pattern"):
+                own.write_text("# only a comment\n")
+                refused()
+            with self.subTest("the list of the checkout is missing"):
+                own.unlink()
+                refused()
+            # A filled list lets the same build go on, so the refusals above are about the list.
+            own.write_text("invented-private-word\n")
+            self.invoke("stamp")
 
     def test_unreadable_matching_stamp_stops_build(self):
         before = git(self.root, "show-ref")
@@ -730,6 +778,14 @@ class CoreEditionTests(PublisherFixture, RepositoryCase):
         tags = snapshot_tags(self.root, "portable-core", edition="core")
         self.assertEqual(1, len(tags))
         self.assertRegex(tags[0], r"^core/[0-9]{8}-[0-9a-f]{7}$")
+
+    def test_core_edition_refuses_a_missing_word_list(self):
+        self.deny.unlink()
+        before = git(self.root, "show-ref")
+        with self.assertRaises(SystemExit):
+            self.run_core("--edition", "core", "--remote", "core-remote")
+        self.assertEqual(before, git(self.root, "show-ref"))
+        self.assertFalse(self.notes.exists())
 
     def test_core_edition_refuses_a_dead_link_of_the_snapshot_text(self):
         # The dead-link check of the snapshot records each run in a file outside the snapshot.

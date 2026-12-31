@@ -1,150 +1,115 @@
 # Herdr and the question tool
 
-This page covers two parts of a coordination setup: the Herdr application with the skill of the kit, and the Pi extension that asks you questions. The install steps are in [`INSTALL.md`](../INSTALL.md) and in the install skill.
+[Herdr](https://herdr.dev) is a terminal program that holds the agents of your work side by side in panes. With the kit, one agent can start others in Herdr, wait for them, and get their reply. This page says how to set that up, and what to do when a reply does not arrive. The last part is about the tool with which an agent [asks you questions](#the-question-extension).
 
-The two parts have offline checks only. They are not qualified as a running setup; see [what is proven](#what-is-proven).
+The kit does not install, update, or start Herdr. Herdr is optional: without it, the rest of the kit works. Pi inside Herdr was not tested as a running setup.
 
-## The parts
+## Set up Herdr with the kit
 
-| Part | What it is | How the kit handles it |
-| --- | --- | --- |
-| Herdr application | A host tool: the `herdr` command and its server. It is not an npm package and not a package of a profile. | The kit does not install, update or start it. |
-| Herdr Pi integration | The Pi extension `herdr-agent-state.ts` of Herdr. It reports the state and the transcript path of a Pi pane to Herdr. | When `herdr` is on `PATH`, `install.sh` writes it into `<profile>/extensions`; see [the Herdr Pi integration](#the-herdr-pi-integration). |
-| Desktop Chat session extension | The file `mods/chat-pane/pi-session.js` of the Herdr app. It reports the Pi session to Desktop Chat. | The managed launcher adds the file from `$HERDR_APP_HOME` (default: `~/.config/herdr-app`) when it is readable and the arguments do not already load it. It does so only with a nonempty `HC_TERMINAL_ID`, because the extension writes a terminal control sequence for the Herdr app. |
-| Herdr skill | The folder `packages/tenantext/skills/herdr` of this kit. | The core install loads it in the profile, and `install.sh` links [its commands](#the-commands-of-the-herdr-skill) into `<profile>/prompts`. The separate installer `packages/tenantext/skills/herdr/install.sh` is optional and also makes `~/.agents/skills/herdr`. |
-| `herdr-watch` | A Pi extension of this kit. It waits on a Herdr pane in the background and delivers the reply as a task notification; see [its document](../packages/tenantext/docs/herdr-watch.md). | The core install loads it in the profile. |
-| Question extension | The npm package `@juicesharp/rpiv-ask-user-question`. It gives Pi the `ask_user_question` tool. | `install.sh` installs it; see [the question extension](#the-question-extension). |
+1. See whether you have Herdr. With only the Herdr app, another program with the command `hc`, go to step 2, and leave out the integration and its row in step 3. The kit then [looks for the session file of a Pi pane by your prompt](../packages/tenantext/docs/herdr-watch.md#status-words).
 
-The third-party package `@ogulcancelik/pi-herdr` is not a part of this kit.
+   The command prints the path and version of Herdr, or nothing:
 
-`herdr-watch` and the doctor look for the scripts of the Herdr skill. In the core edition, they use only the copy of the kit.
+   ```sh
+   command -v herdr && herdr --version
+   ```
 
-## The commands of the herdr skill
-
-| Command | What it does |
-| --- | --- |
-| `handoff_coordinator` | Hands the work of a coordinator to a new coordinator pane. |
-| `spawn_agent` | Starts a new agent pane. |
-| `free-review` | Turns the advisory free reviewer beside the main reviewer on or off for a coordinator session; see `packages/tenantext/skills/herdr/SPAWN.md`, section "Free review". |
-
-The text of each command is in `packages/tenantext/skills/herdr/commands/<command>.md`.
-
-| Harness | Command names | Source | Install step |
-| --- | --- | --- | --- |
-| Pi | `/handoff_coordinator`, `/tenantext:handoff_coordinator`, `/spawn_agent`, `/tenantext:spawn_agent`, `/free-review`, `/tenantext:free-review` | Links in `<profile>/prompts`. Pi names a prompt after its file and loads one prompt for each real file. So the plain name links to the file of the skill, and the `tenantext:` name links to the copy in `packages/tenantext/shared/commands`. A test keeps the two files equal. | `install.sh`, at each new install and each upgrade |
-
-### The Pi links
-
-- `install.sh` replaces a link into the clone. It keeps each other file or link and prints one `skipped:` line for it.
-- When `<profile>/prompts` is not a folder inside the profile, it makes no Pi command link and prints one `skipped:` line.
-- Pi loads a new link at the start of a session or after `/reload`. It skips a link whose target is gone.
-
-After you move the clone, the links still point to the old path. An upgrade keeps them as links of another place. To repair them:
-
-1. Move the stale links out of `<profile>/prompts`.
-2. When the profile still has the old MCP adapter, follow [Review the servers first](guides/modules.md#review-the-servers-first).
-3. Run an upgrade of the profile. In `--with`, name each AWS row that you want to keep: [an upgrade turns off the others](guides/aws-agent-toolkit.md#turn-a-row-off-or-move-the-pin).
-
-### A handoff in the Herdr app
-
-On Linux and macOS, a new coordinator can collect task replies after a [handoff](../packages/tenantext/skills/herdr/SPAWN.md#coordinator-handoff). On macOS, the handoff waits for possible jobs. It skips verified stdio tool servers and `/usr/bin/caffeinate` without a command. It stops if it cannot check for jobs. Read the instructions before a retry.
-
-## The Herdr check
-
-Run the doctor of the suite: `/tenantext-doctor` in Pi, or `npm run doctor` in `packages/tenantext`. It shows three rows for Herdr:
-
-| Row | What it reports |
-| --- | --- |
-| `herdr` | The version line of `herdr` (Herdr 1) and of `hc` (herdr-core). With neither on the `PATH`, this is the only Herdr row, with the status `info`. |
-| `herdr-pi-integration` | The `pi:` line of `herdr integration status` for the agent directory of the doctor. `outdated` is a warning with the install command. `not installed` and `unknown` are `info`. |
-| `herdr-skill` | The folder of `ask.py` and `spawn.py` under the search rules in [The parts](#the-parts). A missing script is a warning with the searched paths. |
-
-The rows run only `--version` and `herdr integration status`, each with a limit of 3 seconds. They install nothing.
-
-To check by hand, run this command. It prints the path and the version of the installed Herdr, or nothing:
-
-```sh
-command -v herdr && herdr --version
-```
-
-Do not install a second copy, and do not run `herdr update` as a part of the setup. The manifest names no required Herdr version.
+   Without an answer, install Herdr first, as [its website](https://herdr.dev) says. With one, do not install a second copy, and do not run `herdr update` for this setup. The kit needs no special version.
+2. [Install the kit](../INSTALL.md#run-installsh), if you do not have it. The core install has all parts of the kit for Herdr. With `herdr` on `PATH`, each new install and each upgrade also puts [the Herdr Pi integration](#the-herdr-pi-integration) into the profile. When you got Herdr after the profile, do [its steps](#the-herdr-pi-integration) now.
+3. The doctor can send the tokens of your Copilot and Anthropic logins to [their usage addresses](guides/privacy-meters.md#doctor), unless these meters are in [the mode `off`](guides/privacy-meters.md#switch-the-meters-off). Start Pi in a pane of Herdr or a terminal of the app, and run [`/tenantext-doctor`](../packages/tenantext/docs/doctor.md). Two rows show the setup:
+   - `herdr-pi-integration` says `current`.
+   - `herdr-skill` names the folder of the scripts.
+4. The next request opens a real session at a model provider, with your access, and can cost money. Ask the agent in plain words, for example "start a reviewer with the model `<model>` for my last commit". Leave the model out only when [the settings](../packages/tenantext/docs/herdr-skill.md#settings) name one. [The herdr skill](../packages/tenantext/docs/herdr-skill.md) says what it can do, and [`herdr-watch`](../packages/tenantext/docs/herdr-watch.md) how it waits.
 
 ## The Herdr Pi integration
 
-The scripts of the Herdr skill read the reply of a Pi pane from its transcript. Herdr knows the path of the transcript only when the Pi session reports it, and this integration does that.
+Herdr learns from this Pi extension, `herdr-agent-state.ts`, what an agent does and where its transcript is. The scripts of the kit read the reply from that transcript. So without the integration, a wait can end without the reply.
 
-When you run a command of this section yourself, replace `<name>` with the name of the profile and keep `PI_CODING_AGENT_DIR`. Without that variable, Herdr writes into `~/.pi/agent/extensions`. A profile of the kit is its own agent directory and does not load that file: Pi loads each file of `<agent directory>/extensions` beside the packages of `settings.json`.
+Do these steps when it is missing, and after each update of Herdr. They need `herdr`: `hc` is not enough. Replace `<name>` with your profile, and keep `PI_CODING_AGENT_DIR` in front. Without it, Herdr writes into `~/.pi/agent/extensions`, which a profile of the kit does not load.
 
-When `herdr` is on `PATH`, `install.sh` runs this command for the selected profile, at each new install and each upgrade:
+1. Install the integration. Herdr writes the file of its own version, and replaces an older one:
 
-```sh
-PI_CODING_AGENT_DIR="$HOME/.pi/profiles/<name>" herdr integration install pi
-```
+   ```sh
+   PI_CODING_AGENT_DIR="$HOME/.pi/profiles/<name>" herdr integration install pi
+   ```
 
-Herdr writes the file of its own version and replaces an older one. Without `herdr` on `PATH`, `install.sh` prints one `herdr:` line and skips the step. When the command fails, `install.sh` prints a `herdr:` warning and still exits 0, because the profile and the alias are in place.
-
-After an update of Herdr:
-
-1. Run the command above for each profile. A later upgrade of the profile runs it too.
-2. Check the result. The line must say `current`:
+2. Check it. The line must say `current`:
 
    ```sh
    PI_CODING_AGENT_DIR="$HOME/.pi/profiles/<name>" herdr integration status | grep '^pi:'
    ```
 
-3. Restart the Pi sessions of the profile, because Pi loads extensions at the start.
-4. In a running pane, `herdr agent get <pane>` must show an `agent_session` that is not null.
+3. Start the Pi sessions of this profile again: Pi loads extensions at the start.
+4. Check one of them. `herdr agent get <pane>` must show an `agent_session` that is not null. `<pane>` is the ID of its pane in Herdr.
+
+The next upgrade of the profile does step 1 too. Without `herdr` on `PATH`, `install.sh` skips it with one `herdr:` line. When it fails, `install.sh` prints a `herdr:` warning and goes on.
 
 ### When the transcript path is missing
 
-`ask.py` prints `NO TRANSCRIPT PATH from Herdr for this pane` and the screen tail. The `herdr-watch` status is `no transcript path, read the screen`. Possible causes:
+You see `NO TRANSCRIPT PATH from Herdr for this pane` and the end of the screen, or the status `no transcript path, read the screen`. The other agent does not stop because of this. Read its answer on the screen, and do not send the prompt again. Then look for the cause:
 
-- The integration is missing.
-- The pane runs without `HERDR_SOCKET_PATH`.
-- The transcript file does not exist yet.
+- The integration is missing in the profile of that pane. Do the steps above.
+- The pane runs without `HERDR_SOCKET_PATH`, the variable that names the Herdr server. Start the agent in a pane of Herdr.
+- The transcript does not exist yet. Read it later: ask your agent for the last reply of the pane.
 
-## The question extension
+[The status words](../packages/tenantext/docs/herdr-watch.md#status-words) cover each other end of a wait.
 
-`install.sh` installs the package under `<profile>/npm/`. The settings template declares it at the exact version of the entry `questions` in `config/manifest.json`, and `config/settings.example.json` names the same version. If the package is absent, Pi installs it at the next start with network access.
+### When the doctor finds a problem
 
-- **Without the tool:** the agent asks in plain text. A setup step must not depend on the question tool.
-- **Version:** `pi update --extensions` does not move an exact version. `scripts/pi_update.py detect` compares it with the registry; see [the Pi update checks](pi-update.md#pin) for a move of the version.
-- **Peers:** the package lists `typebox` under `peerDependencies` with the range `*`, so the peer correction changes nothing for this version; see [host peer overrides](host-peer-overrides.md).
-- **Guidance file:** the extension reads it below the configuration directory of the user. The kit does not write or check that file, and it writes no other file for the extension.
-- **Answers from other extensions:** the pinned version accepts the inbound event `rpiv:ask-user:answer`, so another extension in the same Pi process can answer an open question dialog.
+For these rows, the doctor only runs `--version` and `herdr integration status`, at most 3 seconds each, and installs nothing. The rows `copilot` and `anthropic` [can send login tokens](guides/privacy-meters.md#doctor).
 
-The review covered the registry metadata (the name, the license, the one extension entry `./index.ts` and the dependency lists) and the changes from the version before, not the full package. The gaps of `questions` in `config/manifest.json` name the versions.
-
-## What is proven
-
-One result does not prove another. A present command does not prove a running server, a working session or a loaded skill. A loaded skill does not prove a working session or a working question tool.
-
-These two results need no live session:
-
-| Result | How to get it | Values |
+| Row | What it says | What to do |
 | --- | --- | --- |
-| Herdr command | `herdr --version` | the version, or no command |
-| Herdr skill in the profile | `scripts/pi_update.py qualify`, step `profile-load`, with the Pi of the qualification | passed, failed |
+| `herdr` | The versions of `herdr` and of `hc`, the command of the Herdr app. With neither, `info`, and no other Herdr row | Step 1 of the setup |
+| `herdr-pi-integration` | A warning for `outdated`, with the command. `info` for `not installed` and `unknown` | The steps above |
+| `herdr-skill` | A warning when a script is missing, with the folders that it searched | Get the clone complete again, for example with a new pull |
 
-### Live checks that the owner approves
+The doctor and `herdr-watch` take the scripts from the copy of the kit.
 
-The kit does not run these checks, and they are not qualified. Get the approval of the owner first. Record each as passed, failed, blocked or not run. Never record a check that did not run as passed.
-
-Warning: in the check of the Herdr session, do not stop or delete a session that the check did not create, and do not run `herdr server stop`.
-
-| Check | Steps | Status |
-| --- | --- | --- |
-| The question dialog | This check sends a model request. Start the profile in an interactive terminal. Check that startup prints no extension error. Ask the agent for one question with two options. The dialog shows the options, and the answer reaches the agent. | Not run |
-| The plain-text fallback | Run a session without the extension, or a session without a terminal. The agent asks in plain text with numbered options. | Not run |
-| The temporary Herdr session | Send no prompt to an agent, so that no model request starts. Choose an unused name: `herdr session list` shows the names in use. Start a test session, read its state, then stop and delete only the session you created. | Not run |
-
-`herdr --help` at version 0.9.5 gives these commands for the session check:
+## The commands of the herdr skill
 
 | Command | What it does |
 | --- | --- |
-| `herdr session list` | Lists the sessions. |
-| `herdr --session <name>` | Uses or creates a named persistent session. |
-| `herdr session stop <name>` | Stops one session. |
-| `herdr session delete <name>` | Deletes a stopped session. |
+| `/spawn_agent` | Starts a new agent in a pane |
+| `/handoff_coordinator` | Hands the work of a coordinator, the agent that directs the others, to a new one |
+| `/free-review` | Turns [the free reviewer](../packages/tenantext/skills/herdr/SPAWN.md#free-review) beside the main reviewer on or off for a coordinator session |
 
-A missing terminal blocks this check; it is not a pass. Not verified: the exact command sequence on a machine without a terminal.
+In Pi, each command has a second name, for example `/tenantext:spawn_agent`. `install.sh` links both names into `<profile>/prompts`.
+
+### The Pi links
+
+- `install.sh` replaces a link into the clone. It keeps each other file or link, and prints a `skipped:` line for it.
+  The core edition also replaces a link to the same file of another kit, because that one can start other agent programs.
+- When `<profile>/prompts` is not a folder inside the profile, it makes no link, and prints one `skipped:` line.
+- Pi loads a new link at the start of a session or after `/reload`. It skips a link whose target is gone.
+
+After you move the clone, the links point to the old place, and an upgrade keeps them. To repair them:
+
+1. Move the old links out of `<profile>/prompts`.
+2. Do [the check before an upgrade](guides/optional-modules.md#before-an-upgrade). An upgrade turns off each AWS row that you do not name.
+3. Run the upgrade of the profile.
+
+### A handoff in the Herdr app
+
+On Linux and macOS, a new coordinator can collect task replies after a handoff. On macOS, the handoff waits for possible jobs. When it stops because it cannot check for jobs, read [the instructions](../packages/tenantext/skills/herdr/SPAWN.md#coordinator-handoff) before you try again.
+
+### The chat files of the start command
+
+With a nonempty `HC_TERMINAL_ID`, as in a terminal of the Herdr app, the start command of your profile also loads two Pi extensions, when it can read them. Each one tells a chat page about the session:
+
+- For the chat page of the Herdr app: `mods/chat-pane/pi-session.js` from `$HERDR_APP_HOME`, else `~/.config/herdr-app`.
+- For the chat of Pi Roam, which does not need the Herdr app: `tenant.hc-start/pi-chat.ts` from `$XDG_DATA_HOME`, else `~/.local/share`. The plugin `tenant.hc-start` of Pi Roam writes this file. A relative `$XDG_DATA_HOME` does not count.
+
+One Pi can load both. The start command does not add a file that you already name with `-e` or `--extension`. It adds no Pi Roam extension when the file is missing or not readable, or when neither `$XDG_DATA_HOME` nor `$HOME` is an absolute path.
+
+A start with `--agent-dir <folder>` as the first argument gets neither file. Name the file yourself with `-e <file>`, after the folder.
+
+## The question extension
+
+The package `@juicesharp/rpiv-ask-user-question` gives Pi the tool `ask_user_question`: the agent shows you a question with choices. The core install adds it under `<profile>/npm/`. When it is missing, Pi installs it at the next start, which needs the network. Without the tool, for example in a session without a terminal, the agent asks in plain text.
+
+- The dialog needs an interactive session. Nobody has tested it live with this version.
+- The extension reads its guidance from a file in the configuration folder of your user, outside the profile. The kit does not write or check that file.
+- Another extension in the same Pi process can answer an open question, through the event `rpiv:ask-user:answer`.
+
+[The maintenance page](herdr-setup-maintenance.md) has the version, its review, and the live checks that are still open.

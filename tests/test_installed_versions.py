@@ -4,6 +4,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -48,16 +49,21 @@ class InstalledVersions(unittest.TestCase):
                 for version in ("abc1234", "1.2"):
                     self.assertNotIn(version, block)
 
-    def test_an_account_without_the_plugin_is_named(self):
+    def test_only_an_account_that_starts_without_the_plugin_is_named(self):
+        # 1 has only a login and 5 a link: both use ~/.claude at their start. 2 is active, so its own folder is not used.
         with tempfile.TemporaryDirectory() as folder:
             home = Path(folder)
-            (home / ".local/state/claude-accounts/7").mkdir(parents=True)
+            accounts = home / ".local/state/claude-accounts"
+            for name in ("1", "2/plugins", "5", "7/plugins"):
+                (accounts / name).mkdir(parents=True)
+            (accounts / "state.json").write_text('{"active": "2"}')
             (home / ".claude/plugins").mkdir(parents=True)
+            (accounts / "5/plugins").symlink_to(home / ".claude/plugins")
             record = {"plugins": {"tenantext@tenantext": [{"version": "1.2.3"}]}}
             (home / ".claude/plugins/installed_plugins.json").write_text(json.dumps(record))
             shown = installed_versions.plugin(home, None)
         self.assertIn("1.2.3", shown)
-        self.assertRegex(shown, r"\b7\b")
+        self.assertEqual(re.findall(r"account (\d)", shown), ["7"])
 
     @unittest.skipUnless(shutil.which("git"), "no git command")
     def test_a_core_checkout_shows_only_its_parts_and_never_starts_agy(self):

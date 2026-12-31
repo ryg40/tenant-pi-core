@@ -1,4 +1,4 @@
-// Read-only file access for sources on a mounted directory.
+// Read-only file access for sources in a local folder.
 // The walk skips symbolic links. Each file read checks its real path.
 
 import { constants } from 'node:fs';

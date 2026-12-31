@@ -1,19 +1,22 @@
+// The tenant-pi kit changed this file: The drain uses the queue folder of one destination. See ../README.md.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createSessionDrain } from "../takeover.ts";
+import { destinationPendingDir } from "../lib/pending-destination.mjs";
 import { enqueue, listPending } from "../shared/pending-queue.mjs";
 
 const SESSION = "pi-session";
+const HERE = { baseUrl: "http://server-a.invalid" };
 
 async function withPendingDir(fn) {
   const previous = process.env.OPENVIKING_PENDING_DIR;
   const dir = await mkdtemp(join(tmpdir(), "ov-pi-pending-"));
   process.env.OPENVIKING_PENDING_DIR = dir;
   try {
-    return await fn();
+    return await fn(destinationPendingDir(HERE));
   } finally {
     if (previous === undefined) delete process.env.OPENVIKING_PENDING_DIR;
     else process.env.OPENVIKING_PENDING_DIR = previous;
@@ -31,29 +34,44 @@ function batchFetch(respond = () => ({ ok: true, result: {} })) {
 }
 
 test("the takeover barrier drains this session's backlog in batches and leaves other sessions queued (#4504)", async () => {
-  await withPendingDir(async () => {
+  await withPendingDir(async (pendingDir) => {
     const { fetchJSON, calls } = batchFetch();
-    const drain = createSessionDrain({ fetchJSON, sessionId: () => SESSION });
+    const drain = createSessionDrain({ fetchJSON, sessionId: () => SESSION, pendingDir });
     const t0 = Date.now();
-    for (let i = 0; i < 250; i++) await enqueue("addMessage", SESSION, { role: "user", content: `m${i}` }, { createdAt: t0 + i });
-    await enqueue("addMessage", "other-session", { role: "user", content: "other" }, { createdAt: t0 + 999 });
+    for (let i = 0; i < 250; i++) await enqueue("addMessage", SESSION, { role: "user", content: `m${i}` }, { pendingDir, createdAt: t0 + i });
+    await enqueue("addMessage", "other-session", { role: "user", content: "other" }, { pendingDir, createdAt: t0 + 999 });
 
     assert.equal(await drain.flush(), true);
     assert.deepEqual(calls.map((call) => call.body.messages.length), [100, 100, 50]);
     assert.equal(calls[2].body.messages[49].content, "m249");
-    assert.deepEqual((await listPending()).map((p) => p.entry.sessionId), ["other-session"]);
+    assert.deepEqual((await listPending({ pendingDir })).map((p) => p.entry.sessionId), ["other-session"]);
     assert.equal(drain.dropped(), 0);
   });
 });
 
 test("a backlog entry the server refuses for good is dropped and counts toward the capture gap", async () => {
-  await withPendingDir(async () => {
+  await withPendingDir(async (pendingDir) => {
     const { fetchJSON } = batchFetch(() => ({ ok: false, status: 400, error: { message: "bad" } }));
-    const drain = createSessionDrain({ fetchJSON, sessionId: () => SESSION });
-    await enqueue("addMessage", SESSION, { role: "user", content: "poison" });
+    const drain = createSessionDrain({ fetchJSON, sessionId: () => SESSION, pendingDir });
+    await enqueue("addMessage", SESSION, { role: "user", content: "poison" }, { pendingDir });
 
     await drain.flush();
     assert.equal(drain.dropped(), 1);
-    assert.equal((await listPending()).length, 0);
+    assert.equal((await listPending({ pendingDir })).length, 0);
   });
+});
+
+test("a message of this session that waits for another destination is not sent and keeps the barrier closed", async () => {
+  for (const pendingOf of [() => destinationPendingDir({ ...HERE, user: "other" }), () => process.env.OPENVIKING_PENDING_DIR]) {
+    await withPendingDir(async (pendingDir) => {
+      const { fetchJSON, calls } = batchFetch();
+      const drain = createSessionDrain({ fetchJSON, sessionId: () => SESSION, pendingDir });
+      const elsewhere = { pendingDir: pendingOf() };
+      await enqueue("addMessage", SESSION, { role: "user", content: "waits" }, elsewhere);
+
+      assert.equal(await drain.flush(), false);
+      assert.deepEqual(calls, []);
+      assert.deepEqual((await listPending(elsewhere)).map((p) => p.entry.sessionId), [SESSION]);
+    });
+  }
 });

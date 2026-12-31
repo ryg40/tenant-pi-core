@@ -711,6 +711,41 @@ class CoreEditionTests(unittest.TestCase):
         for place in ('.claude', '.gemini'):
             self.assertEqual([], [folder for folder in read if (self.home / place) in (folder, *folder.parents)], place)
 
+    def test_the_known_values_name_no_harness_outside_the_edition_and_run_no_program_of_it(self):
+        # Defect: the dropdowns of the core edition offer the models of Claude Code or agy, because the model table names
+        # them or their program is on the computer. Also: a word of a diagnostic of Pi goes out as a name, or the lists
+        # stay on the page when Pi is gone.
+        import configuratr_known
+        programs = self.home / '.local/bin'
+        programs.mkdir(parents=True)
+        for name, text in (('pi', 'mark-word mark-private\n'
+                            'provider       model       context  max-out  thinking  images\n'
+                            'mark-provider  mark-model  1.1M     64K      yes       no    \n'
+                            'mark-word      mark-private'), ('agy', 'mark-agy\tMark')):
+            (programs / name).write_text(f"#!/bin/sh\ntouch '{self.home}/{name}-ran'\ncat <<'END'\n{text}\nEND\n")
+            (programs / name).chmod(0o755)
+        write_json(self.home / '.config/herdr-skill/model-table.json', {'rows': [
+            {'alias': f'mark-{harness}', 'harness': harness, 'family': harness, 'thinking': ['low'],
+             'accounts': {'1': {'model': f'mark-id-{harness}'}}} for harness in ('pi', 'claude', 'agy')]})
+        script = Path(__file__).resolve().parents[1].joinpath(*edition.MARKERS, 'model_table.py')
+        core = edition.KIT.joinpath(*edition.MARKERS)
+        core.mkdir(parents=True)
+        shutil.copy(script, core)
+        env = {'HOME': str(self.home), 'PATH': f'{programs}:/usr/bin:/bin'}
+        with unittest.mock.patch.dict(os.environ, env):
+            os.environ.pop('XDG_CONFIG_HOME', None)
+            known = self.page.Inventory(run=configuratr_known.read, ttl=0)
+            lists = list(known.read(None, self.home)['items'].values())
+            (programs / 'pi').unlink()
+            known.read(None, self.home)
+            self.assertTrue(known._cache.wait_idle(10))
+            self.assertEqual({}, known.read(None, self.home)['items'])
+            known.stop()
+        self.assertEqual([{'harness': 'pi', 'short': [], 'herdr': ['mark-pi'],
+                           'groups': [{'provider': 'mark-provider', 'models': ['mark-model']}]}], lists)
+        self.assertEqual(['pi-ran'], [path.name for path in self.home.glob('*-ran')])
+
+
 # A slug of the artifactr slug rule (32 characters of letters, digits, _ and -) that no store of a test holds.
 UNKNOWN_SLUG = 'markSnapshotSlug' + '0' * 16
 

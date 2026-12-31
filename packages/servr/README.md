@@ -1,635 +1,87 @@
 # servr
 
-The optional kit module `servr`: servr, a small web server on `127.0.0.1` with the CLI `servr`, and artifactr, a local store of HTML and Markdown files with the CLI `artifactr`. servr is the one local web app of the kit, with these sections: the artifactr page `/artifactr` with the stored pages, the Walkr page `/walkr`, the memory viewer `/memory/`, the progress overview `/travelr` and the kit page `/configuratr` (see [The sections of the web app](#the-sections-of-the-web-app)).
-It also has one event channel for a desktop app. The archive and restore routes change only the archive status in the store; the delete route deletes an archived item. The Walkr pass sends Compare and Feedback page writes to the live Walkr server, and the Memory pass one review write to the memory viewer (not on [the public origin](#a-public-origin-for-the-server)). The Python server and the CLIs `servr` and `artifactr` use Python 3 standard library only, with no database. The optional static SvelteKit app (`app/`, built by `servr build` with Node 24), the Walkr pass and the Memory section use Node; without Node 24 or a matching app build, servr serves the classic server-rendered pages.
-
-| Path | What |
-|---|---|
-| `skills/artifactr/SKILL.md` | The skill `artifactr`: when to upload, the commands, the rule for the view link. |
-| `skills/artifactr/scripts/artifactr` | The CLI of the files: `setup --remote\|--local`, `upload`, `thumb`, `list`, `open`, `archive`, `restore`, `delete`, `retitle`, `retention` and `doctor`. |
-| `skills/servr/scripts/servr` | The CLI of the server: `setup` (the port, the key store, the public origin), `start`, `off` (`stop`), `status`, `events`, `walkr-url`, `login`, `migrate`, `build` and `travelr` (`job`, `put`, `jobs`, `run`, `retry`, `issues`, `drafts`). |
-| `skills/servr/SKILL.md` | The skill `servr`: the steps of the command `/servr start \| off \| status \| walkr \| rotate`. |
-| `prompts/servr.md` | The same command as a Pi prompt. |
-| `server/cli_shared.py` | The code that the two CLIs share: the configuration reads, the addresses, the `/healthz` check, the SSH remote helper and scanner discovery. |
-| `server/migrate.py` | `servr migrate`: the one copy of a host from the folders of an earlier kit version. |
-| `server/artifactr_store.py` | The store, the configuration and the background thumbnail worker. |
-| `server/artifactr_thumbnail.py` | The optional offline renderer for stored pictures. It runs only in a Bubblewrap sandbox: as the isolated child that writes each stored JPEG, and as the starter of the browser. |
-| `server/servr_server.py` | The server: one route table and one map from content type to view. |
-| `server/app_build.py` | The SvelteKit app build reader and build runner (`servr build`): source hashing, inline-script CSP SHA-256 hashes, precompressed `.br`/`.gz` serving, Node 24 discovery and atomic `current` symlink switching outside the checkout. |
-| `app/` | The optional static SvelteKit single-page app (`adapter-static`, `ssr = false`): the shared shell, plain-fetch client layer, Effect Schema route decoders, and the Travelr, Artifactr and Configuratr routes. |
-| `server/login.py` | The admin login: the verifier file, the hash of the key, the sessions and the throttle. |
-| `server/key_store.py` | The password systems of the admin key, for the CLI only: the Keychain, Bitwarden, Vault and the file store. |
-| `server/events.py` | The event channel for a desktop app: the watcher, the kept events and the stream. |
-| `docs/events.md` | The contract of the event channel. |
-| `server/memory_front.py` | The Memory section: the memory viewer of `packages/memory` as a child process, and the pass to it. |
-| `server/configuratr_page.py` | The Configuratr page (`/configuratr`): the data of the kit of this host (catalog, inventory, allow-listed harness settings, skills, model defaults, module guide), its HTML with the edit controls on the local address, and the JSON of the two reads of the app page from the same data. |
-| `server/edition.py` | The harnesses of this edition of the kit: Pi always, and each other harness only when the herdr skill of the kit holds its file `scripts/harness_<name>.py`. The herdr skill and the Pi extensions read the same files. Configuratr and Travelr use only these harnesses, and the Modules section shows no catalog item of another harness. |
-| `server/configuratr_write.py` | The writes of the Configuratr page: the check of one change, the diff of the changed entry, the backup copy and the atomic write. |
-| `server/configuratr_snapshot.py` | The other hosts of the Configuratr band and the snapshot of the page: the check of the keys `hosts` and `snapshot`, the read of a snapshot time from the own store, the self-contained snapshot file and its `artifactr upload`. |
-| `server/configuratr_skills.py` | The skill boxes of the Configuratr page: the lock note of each harness cell, the version token of the skill places, and the Save of a box (see [Skills that stay off after an install](#skills-that-stay-off-after-an-install)). |
-| `server/travelr_page.py` | The Travelr overview page (`/travelr`): reads `travelr/page.json`, derives counts and trees, and renders static HTML. The same model gives the JSON reads of `/api/v1/travelr/`. |
-| `server/travelr_records.py` | The Travelr append-only record store, record validator and `page.json` fold. |
-| `server/travelr_job.py` | The Travelr session job builder, secret scrub, queue/outbox/seen store and SSH push for `servr travelr`. |
-| `server/travelr_runner.py` | The Travelr runner: dequeues `travelr/jobs/`, calls Pi in print mode, checks records with one retry, refreshes due tracker issues, runs issue drift checks and read-only drafts, and updates `page.json` (`servr travelr run`, `retry`, `issues`). |
-| `server/travelr_split.ts` | The Pi extension of the Travelr runner: sends the repeated prompt part as its own message, so that the model can reuse it from its prompt cache, and sets the user agent `travelr`. |
-| `server/travelr_issues.py` | The Travelr tracker reader: `GET`-only issue reader, private token-file guard, tracker settings validator and `travelr/issues.json` cache. |
-| `server/travelr_issue_jobs.py` | The Travelr issue model jobs: drift checks, read-only stale-issue drafts, `travelr/issue-jobs.json` cache with call limits, and `servr travelr drafts` JSON export. |
-| `docs/travelr-records.md` | The contract of the Travelr store, session job file, record schema, runner settings and `servr travelr` commands. |
-| `docs/travelr-sample.json` | Sample schemaVersion 3 data for `/travelr`. |
-| [`docs/performance.md`](docs/performance.md) | The page weight and the times of each page: the method of `scripts/servr_measure.py` and the baseline numbers. |
-| `api/openapi.json` | The contract of the JSON routes below `/api/v1/` (OpenAPI 3.1, written by hand). The contract tests check each answer of these routes against it. |
-| `server/web/` | The style and the scripts of the pages: the Torch tokens (`theme.css`), the theme script (`theme.js`), the index page, the viewer page, the Travelr page (`travelr.css`), the Configuratr page (`configuratr.css`, `configuratr.js`, and `chat-markdown.js` for its Markdown), and the Markdown view, and the vendored `marked` and `highlight.js` (see `THIRD_PARTY_NOTICES.md`). |
-
-The package is separate from `packages/tenantext`, because Pi loads every skill of a package entry. Each CLI finds the server from its own real path, so a link to it (for example `~/.local/bin/artifactr` and `~/.local/bin/servr`) works. See the module guide `docs/guides/modules.md` of the kit.
-
-## The store
+servr is a small web server on your own computer that shows HTML and Markdown pages behind a login. An agent or you store a page with the command `artifactr`, which prints a link to it. The command `servr` starts and stops the server. Both come with the optional module `servr` of the tenant-pi kit.
 
-`artifactr upload FILE` writes the file into `~/.local/share/tenant-artifactr/store/` (`$XDG_DATA_HOME/tenant-artifactr/store/` when that variable holds an absolute path), mode 0700. Each artifact is one directory `<store>/<slug>/` with the uploaded bytes in `source` and the facts in `meta.json`: `slug`, `title`, `titleFrom`, `fileName`, `contentType`, `repo`, `createdAt`, `byteSize`, `updatedAt` and `revision` after a replace, and `givenPicture` with a given picture. The slug is 32 random URL-safe characters, and it does not start with `-`. A slug of an older upload can start with `-`: give it as `--replace=SLUG`, or after `--`, for example `artifactr delete -- SLUG`. The CLI builds the directory under a scratch name in the store, then renames it to the slug, so the server never shows a half-written artifact. An upload needs no running server. `upload` prints the viewer link `/v/<slug>`.
+The server also shows the other local pages of the kit at the same address: comparisons (Walkr), memories, the progress of your work (Travelr), and the kit itself (Configuratr).
 
-The store directory also acts as a queue. An insert changes that directory. A replacement or restore updates its timestamp. One background thread in servr checks for changes every second. It also checks the store at startup, including uploads made while servr was off. It skips archived items and tries each missing live version once per run. Only a lack of free memory for the browser is no try (below). No upload waits for an automatic picture, and no list read waits for a picture. A given picture (below) is made before the upload writes.
+## What you need
 
-On Fedora, the optional renderer needs `bubblewrap` and `python3-pyqt6-base` with the system Python. The kit installs neither. An automatic picture is a browser screenshot of the first screen of the page, 1280 x 800 pixels, when a Chromium is on the computer. The browser draws what the viewer shows: a stored HTML file as it is, and a Markdown file as its view in Torch Light. With no Chromium, or after a failure of the browser, the worker uses the fallback below.
+- Python 3. The server uses only its standard library and no database.
+- The module `servr` in your kit. [Add servr](../../docs/guides/servr.md#add-servr) has the steps. It links the commands `servr` and `artifactr` into `~/.local/bin`.
+- The program Betterleaks for the secret scan of each upload. See [install Betterleaks](../../docs/secret-handling.md#install-betterleaks).
+- Node 24 only for the optional [app pages](docs/app-pages.md) and the memory viewer.
 
-The worker takes the Chromium of the key `artifactrBrowser` of `config.json`: the absolute path of its program file, not of a wrapper script. The value `false` turns the browser off. Without the key, it takes `chromium`, `chromium-browser` or `google-chrome` of the system, then the newest Chromium of Playwright in `~/.cache/ms-playwright`. A Chromium that runs only as a snap does not count. The worker reads the key for each picture, so a change needs no restart. It downloads no browser, and it uses no running browser and no browser profile. A value that names no such file gives the fallback, and `artifactr doctor` ends with `doctor: FAIL`. `artifactr doctor` prints the program in the line `picture browser:`, with the words `found, not tested`: it does not start the browser. With a remote store, that line names the browser of HOST, because HOST makes the pictures. When HOST names no browser there, for example for a bad value, the line gives the `config:` line of HOST.
+## Start servr and store the first page
 
-The script of a page runs in this browser, so the page is untrusted. The browser runs only in a fresh Bubblewrap sandbox: no network, no home, no store, no variable of the server, and a private `/tmp`. It sees the page, the static files of servr, the browser, the system libraries and the fonts, all read-only. Chromium's own sandbox stays on inside it. On a computer that does not permit this inner sandbox, the browser fails and the fallback counts. One browser runs at a time, with a low priority. The whole sandbox ends after 20 seconds. The kernel holds the sandbox to 512 processes and threads, and each process to 1 GiB of private data and 20 CPU seconds. The task limit needs Linux 5.14 or newer. The memory of all processes together has no such hard limit: servr adds their private and shared memory every 50 ms and ends the sandbox above 1 GiB, so a page can go over it for a moment. For a hard limit, set `MemoryMax=` in the systemd unit of servr, together with `OOMPolicy=continue`: without the second line, systemd stops servr when the kernel ends the browser at the limit.
+1. Choose where servr keeps the login key. With the macOS Keychain, or with a Bitwarden or Vault that is open in this shell, do nothing. For a locked Bitwarden, first [unlock it](docs/login.md#choose-where-the-key-is-stored). With none of them, or on a Mac over SSH, keep the key in a plain text file: run `servr setup --key-store file`.
+2. Run `servr start`. The last line of the output is the address of your pages, for example `http://127.0.0.1:6790/artifactr`.
+3. Open that address and log in as `admin` with the key. `servr login status` says where the key is.
+4. Store a page with `artifactr upload FILE`, where FILE is an HTML or Markdown file. The command first scans the file for secrets. Exit code 5 means that [the scan stopped it](docs/pages.md#when-the-secret-scan-stops-an-upload).
+5. Open the link after `view:` in the output.
 
-The browser starts only with 1.5 GiB of free memory on the computer and in each control group of servr that has a limit (`MemoryMax=` or `MemoryHigh=`, cgroup v2). With less, the page gets no picture and the list shows its type tile. The worker looks again after 1 minute, then after twice the time, up to 10 minutes. It also looks after each change of the store, and such a look does not make the wait longer. A computer or a service that can never have 1.5 GiB uses the fallback. Without Bubblewrap or PyQt6 no screenshot can become a picture, so the worker starts no browser until the next start of servr. The screenshot leaves the sandbox as untrusted bytes: the isolated child below decodes it and writes the stored JPEG, and the server decodes nothing. A page that loads a library or data from the network shows its state without them. A page that loads for a long time can show its loading state. Give `--thumb` for such a page. A page that goes to an empty document or to an address that the sandbox does not have gives the fallback. A page that goes to another document of its own (a `blob:` address) gives the picture of that document.
+The link works only on this computer and only after the login. To give one page to another person, send that person the file.
 
-The isolated child is `server/artifactr_thumbnail.py` in a second Bubblewrap sandbox with no host network, home or store. It gets one document or one picture through standard input. The fallback picture of a page is the largest inline PNG, JPEG or WebP image of its image elements (by pixel area, at least 64 x 64), drawn alone. The child takes the images from the document that Qt parsed: an image in a comment, a script or a style does not count, and base64 broken over lines counts. A page with no such image gets static HTML or Markdown that Qt draws on white paper; Qt can resize inline PNG, JPEG and WebP images there. The child runs no document scripts and fetches no resources. A dark index uses the same picture as a light index.
+servr has only one login, the admin login. With the key and [a way to this server](#open-the-pages-from-another-computer), a person can read and delete all pages, and on the local address change settings of your agent programs. Give them only to a person whom you trust with this whole computer.
 
-The child has 5 seconds elapsed, 3 CPU seconds and a 512 MiB limit on private data allocations. This limit excludes shared libraries. Qt also limits image decoding to 48 MiB per image of a page, and to 128 MiB for the one picture that it draws alone. The picture is one JPEG of 1280 x 800 pixels with quality 60: the screenshot, or as the fallback the largest inline image or the top 800 x 500 pixels of the page. The list, the gallery, the details panel, the classic page and the phone layout all show this one picture. The worker accepts a JPEG up to 256 KiB. A dense page can give a larger one: the child then writes it again with quality 45, then 30, in the same time limit. The worker stores no larger picture, and the server sends none. It checks the version and source file again before publishing `thumb-<key>.jpg` beside the source. The key comes from the version, the form of the picture (its size and its first quality) and the name of the drawing rule, not from the quality that the child used. At each start, the worker first removes each picture of an older version, an older form or an older rule, also of an archived item. So the first start after a change of the form or the rule replaces the old pictures, with no action of the user. A missing tool, a timeout or a failed render leaves the type tile. A restart retries missing pictures. A delete removes the directory with its picture.
+A stored page stays until you delete it. servr deletes old pages only after you [set an age](docs/pages.md#delete-old-pages-by-age).
 
-`artifactr upload FILE --thumb IMAGE` and `artifactr thumb SLUG IMAGE` give a picture: a PNG, JPEG or WebP file up to 10 MiB. The CLI checks the size and the file signature, then sends the bytes to the same isolated child through standard input. Qt decodes the picture with only the plugin of its format and a 128 MiB limit. The child fits it into the form: it fills the width, a tall picture shows its top, and a wide one sits in the middle on white. The store keeps only that JPEG, never the given bytes. A picture that is not valid, is too large or fails in the child exits 2: `upload --thumb` then stores nothing, and `thumb` changes nothing. A given picture is `picture-<key>.jpg`, apart from the drawn `thumb-<key>.jpg`, so a server of an older version on the same store does not remove it. `upload` builds the page and its picture in the same scratch directory. `--replace` moves the new picture in before `source` and `meta.json`, and keeps the old given picture until `meta.json` names the new version: a replace that fails keeps the picture of the version that stays. While the marker of an interrupted replacement is there, no picture is sent. `thumb` writes the picture under its new key first, then `meta.json`, under the lock of `--replace`; it refuses an artifact with that marker. After `meta.json` moves, a failed removal of an old picture does not fail the command: the next start of the worker removes it. The key `givenPicture` holds the ID of the picture, and its key comes from that ID and the version, not from the form. The worker never draws over a given picture. A new version without `--thumb` drops it, because it showed the old content. On a computer with no Bubblewrap or no system PyQt6, `upload --thumb` stores the page with no picture and says so in one line, and `thumb` exits 2 and changes nothing.
+## Stop servr
 
-The title is the `--title` value. In it, the CLI removes each invisible format character (Unicode category Cf), makes each run of C0 control characters and DEL one space, and keeps at most 200 characters. A `--title` that is then empty counts as no `--title`. Without it, the title comes from the content: the first `<title>` of an HTML file (else its first `<h1>`), or the `title:` line of a front matter block at the top of a Markdown file (else its first `#` heading outside a code block). Only the first 256 KiB of the file count. The CLI makes a content title one line of at most 200 characters, with no control character and no format character. When the content has no title, or its title is the file name, the title is the file name without the extension. The key `titleFrom` records the origin of the title: `given` (`--title`), `content` or `file`. A record from before this key has no origin, so `retitle` treats a title that equals the file name as a file-name title. A remote upload gets the same title only when HOST has the same version of the CLI and the same version of Python, because HOST runs its own rule on the same bytes, and the HTML parser of Python can differ between versions.
+Run `servr off`. It also stops the live Walkr server, and a `walkr-compare wait` that runs then ends with an error. `servr off --keep-walkr` leaves Walkr running, unless [the user service](docs/user-service.md#stop-and-restart-the-service) started it. Your pages stay in the store. `servr status` says whether the server runs.
 
-`artifactr upload FILE --replace SLUG` stores the new file under an existing slug, so the link stays. It keeps `slug` and `createdAt`, sets `updatedAt`, adds 1 to `revision` (an artifact without the key counts as 0), and takes the file name, the content type and the size from the new file. The title, its `titleFrom` and the repo stay unless `--title` or `--repo` gives a new one. A file-name title takes the title of the new content, when the new file gives one; its `titleFrom` becomes `content`. When a record from before the key `titleFrom` has a file-name title and the new file has no title, the title stays and its `titleFrom` becomes `file`, so `retitle` still finds it after the file name changes. An unknown slug, a wrong extension or a scan finding changes nothing. The CLI first writes both new files beside the old ones. When that fails, it removes them, and the artifact does not change. Then it moves them over the old files with `os.replace`: first `source`, then `meta.json`. A reader always gets a whole file. Between the two moves, a reader gets the new bytes with the old facts, for example the old title and the old content type. When the second move itself fails, the artifact keeps that state, and the CLI says `cannot replace` and exits 2. A new `--replace` of the same slug repairs it. The CLI creates `.replacing` before the first move and removes it only after both moves succeed. After an error or an interruption, the CLI reads the files on disk: it removes the marker only while `source` is still the old file, and the new picture only while `meta.json` is still the old file. While this marker remains, the app's conditional writes return 409 with the code `REPLACE_INTERRUPTED`, and the retention sweep skips the item. A retry gets the same answer, so the page shows no Retry for the item: it shows the repair, a new `artifactr upload FILE --replace SLUG`. Classic `{}` requests and explicit CLI commands still work by slug.
+In an agent session, `/servr start`, `/servr off`, and `/servr status` do the same.
 
-`artifactr archive SLUG [SLUG ...]` moves items to the archive list. `artifactr restore SLUG [SLUG ...]` moves them back. Both commands check each slug before changing any item. Archive sets `archivedAt` to the current UTC time in `meta.json`. Restore removes that key. Each move increments `move` in the same record. A missing counter means zero moves for this revision. Neither action changes the content version or frees disk space. `upload --replace` keeps an archived item archived. Retention and `delete` still remove archived items under the same rules. `artifactr list` marks archived items in its last column. `artifactr --json list` prints one JSON array in the same order, one object for each artifact with the keys `slug`, `title`, `expires`, `repo` (or `null`), `created` (the `createdAt` of the record), `fileName` (or `null`) and `archived` (`true` or `false`).
+## Open the pages from another computer
 
-`artifactr retitle` lists each artifact, archived ones too, with a file-name title, and whose stored content has a title by the rule of `upload`. A file-name title has the `titleFrom` value `file`, or no `titleFrom` and a title that is empty or is its file name or the stem of it (case not counted). It prints one line `slug<TAB>old title<TAB>new title` for each, then a count line, and writes nothing. `artifactr retitle --apply` writes these titles. It changes only `title` in `meta.json`, and sets `titleFrom` to `content`, under the lock of `--replace`. The slug, the file, the times, the revision and the repo stay, so the version stays too: an open page shows the new title only after a reload, and the event channel sends no message for it. A `given` or `content` title stays. A record that would grow over 64 KiB, the limit of a read, stays as it is: the command names its slug, goes on with the next record and exits 2. `retitle` works on the store of this computer only: with the key `remote`, it exits 2, and `artifactr --here retitle` uses the store here.
+servr answers only on `127.0.0.1` of its own computer. These are the ways to reach it from another one:
 
-`artifactr delete SLUG [SLUG ...]` deletes the named artifacts and prints one `deleted:` line for each. It deletes only a directory directly inside the store, not a symlink, whose name is a slug and whose `meta.json` can be read and names that slug. It checks each slug first: when one is not such an artifact, it deletes nothing and exits 2. For each artifact, it renames the directory to a scratch name in the store that starts with `.`, so the artifact leaves the list in one step, and then removes that directory. When the removal fails, the scratch directory stays: the command names its path and exits 2.
+- **A port forward, for yourself.** It needs an SSH login as the user that runs servr, and that login can run every command of this user. Run `ssh -L 6790:127.0.0.1:6790 <user>@<server-computer>` on the other computer. Then open `http://127.0.0.1:6790/artifactr` there. When servr has another port, change the second `6790`.
+- **[A remote store](docs/remote-store.md).** The agents run on one computer, and each page goes to the computer where you read it. The link then works on that computer.
+- **[A reverse proxy](docs/proxy.md).** All of servr has one `https` address on your private network.
 
-The repo of an upload is the `--repo` value. Without it, the CLI takes the name of the repository of the `origin` remote of the working directory (the last part of its URL, without `.git`), else the directory name of the main checkout, else no repo. It stores only the name, never the remote URL.
+## Run as a user service
 
-The folders of an earlier kit version stay as they are. `servr migrate` copies their files one time; see [The migration](#the-migration).
+On Linux, a systemd user service starts servr when you log in, or at each boot after one more step, and again after a crash. See [run servr as a user service](docs/user-service.md).
 
-## The server
+## A public origin for the server
 
-`servr start` starts the server detached on `127.0.0.1:<port>` (default 6790). It prints the line `root: <URL of />` and, when Walkr is installed, the line `walkr: <URL of /walkr>`. Its last line is the URL of `/artifactr`. A second `start` starts nothing and prints the same lines. `start` writes the state file `~/.local/state/tenant-servr/server.json` right after the server process starts, and removes it when the start fails. `servr off` signals a PID only when `/healthz` on the configured port answers with the service `tenant-servr`, the user ID of the CLI and the same PID as the state file. `off` then also stops the live Walkr server of the default state directory, because the Walkr page is a section of this web app. It signals that server only when its command line is `node <this clone>/packages/walkr/src/server-entry.js` and `/health` on the port of the Walkr record names the PID of the record and the protocol of this kit. The record must be private and current. On Linux, that process must also own every listener on the recorded port. macOS has no such port check, and no way to pin a process. There `off` reads the exact argument list from the kernel, and reads it again right before the signal. Without the proof, `off` sends no signal. For another Walkr server, it prints the process ID, the command line and the `kill` command. For a process that is not proven to be a Walkr server, it prints the process ID and the `ps` command that shows it. The saved Compare sessions stay, and the next `walkr-compare` command starts a new Walkr server. A `walkr-compare wait` that runs at that moment ends with an error; run it again. `servr off --keep-walkr` leaves the live Walkr server running. Walkr counts as installed when the program `walkr-compare` is on the `PATH`. The server log is `server.log` in the same directory.
+A proxy on your private network can show all of servr at one address. See [show servr through a reverse proxy](docs/proxy.md) for the rules that keep it safe.
 
-`servr status` prints the state, the health, the URL of `/artifactr`, the line `root:` and, with Walkr, the line `walkr:` with the word `open` or `closed`. `servr --json status` prints one object, for example:
-
-```json
-{"state": "running", "url": "http://127.0.0.1:6790/artifactr", "schema": 2, "pid": 12345, "port": 6790,
- "host": "127.0.0.1", "modules": ["artifactr", "walkr", "memory", "travelr"],
- "pages": {"root": "http://127.0.0.1:6790/", "artifactr": "http://127.0.0.1:6790/artifactr", "walkr": "http://127.0.0.1:6790/walkr",
-           "memory": "http://127.0.0.1:6790/memory/", "travelr": "http://127.0.0.1:6790/travelr"},
- "walkr": {"socket": "open"}, "memory": {"state": "running"},
- "events": {"url": "http://127.0.0.1:6790/events/v2", "version": 2, "token_file": "/home/me/.local/state/tenant-servr/events-token"},
- "store_host": "HOST"}
-```
-
-- `state` is `running` or `stopped`, and no other word. `state` and `url` are always present.
-- `url` is the URL of `/artifactr`. A server from before this version has no `/artifactr`, and its `/healthz` answer has no `schema` key. For that server, `url` and `pages.artifactr` are the root URL, and the text form says that `servr off` and `servr start` give the new pages.
-- `pid` is present only when the server runs. `store_host` is present only when the key `remote` is set.
-- `modules`, `pages.walkr` and `walkr` come from the `/healthz` answer when the server runs. When it is stopped, the CLI finds them with the same rule as the server. Without Walkr, `pages.walkr` and `walkr` are absent.
-- `modules` has `memory`, with `pages.memory` and `memory.state` (`running` or `stopped`), when the memory viewer can start. See [The Memory section](#the-memory-section).
-- `page_forms` has one entry for each section that can use the app: `form` is `app` or `classic`. A classic page has a `reason`: `no_app_pages`, `app_pages_invalid`, `restart` (the server started before the key named the section), `no_build` or `build_mismatch`. The text form prints one line `classic page:` for each reason. The object is absent when the running server does not tell its sections. `status` judges the build in the data folder of its own environment, which can differ from that of the running server. See [The app front end](#the-app-front-end).
-- `events` is present only when the server runs and has the event channel. It names the address of the channel and the file that holds its token, never the token. See [The event channel](#the-event-channel).
-- The CLI builds each URL of `pages` from the configured port. No value of the Walkr record (no token, no port of the live Walkr server) is in the output.
-
-`artifactr doctor` prints one line for Walkr: installed or not, and the live server open or closed. That line does not change the result `PASS` or `FAIL`.
-
-The CLI counts a server only when its `/healthz` answer has the user ID of the CLI. A server of another user on the port is another program: `status` says `stopped`, `start` refuses the port and names `servr setup --port N`, and `upload` prints that no server runs.
-
-The server of an older kit version (`node server.mjs`) used the same default port, and `servr off` does not stop it, because `off` signals only its own server. When the program on the port answers `/healthz` with `{"status": "ok"}` and no `service` key, `start` and `doctor` say that it is probably that server. They name the command that finds its process, `ss -ltnp 'sport = :N'` on Linux or `lsof -nP -iTCP:N -sTCP:LISTEN` on macOS; end that process with `kill`.
-
-The server answers `GET` and `HEAD`, Artifactr writes, the Configuratr writes, and the requests it passes to Walkr and Memory. It admits a request only from a loopback peer with the host name `127.0.0.1`, `localhost` or `[::1]` in the `Host` header, with any port, or with the host of [the public origin](#a-public-origin-for-the-server); else it answers 403. This stops DNS rebinding, and a port forward can use another local port.
-
-| Path | Answer |
-|---|---|
-| `/` | The root page: one link for each section. |
-| `/artifactr/archive` | A list of archived items, newest first, 15 per page. It links to each viewer and loads no artifact or preview. Choose `Restore` to return an item to the index. `Delete` deletes the item as `artifactr delete` does: on the app page the first click opens a dialog that lists the targets and has a separate permanent delete button, and on the classic page the first click changes the label to `Confirm delete` and a second click 0.5 to 4 seconds later deletes. A delete has no undo. |
-| `/artifactr` | The index shows 15 rows in Table or 12 cards in Gallery. Previous and Next select a page. The page number and controls are in the URL query. Old fragment links still work. The server sorts and filters the whole live list before selecting the page. The classic page puts the latest change first. The app starts with the newest creation. Choose a repo or use `repo:"<name>"` in the search box. Other words match the title, file name, repo or type. The repo list counts all live items. `New only` uses the signed-in reader's unopened items, like the badge. The filter turns off when no unopened items remain. Both views show stored pictures instead of frames. On the app page, select a title or `Open viewer` to view the document. Select the picture or the line below the title for details. In `Select` mode on a narrow screen, the title also shows the details, so the checks stay. Download and Archive work on each row. The page checks `/api/state` every 3 seconds while visible and refreshes only the selected page. `/browse` redirects here. |
-| `/a/<slug>?thumb=<key>` | The current version's JPEG. The same login rule applies as for the artifact. An archived, missing or superseded version returns 404. The private cache has a one-year lifetime. It must revalidate access and version before reuse. A matching `ETag` gets 304 without the bytes. |
-| `/v/<slug>` | The viewer page. A bar shows a link to the index, the title, the file name, the type, the repo and the times, and the links `Newer`, `Older` and `Open alone`. `Newer` and `Older` skip archived items. An archived viewer shows `Archived` instead of these links. Below the bar, a frame shows the artifact with the sandbox tokens of `/a/<slug>`. When the artifact has a new version, the bar shows a note with a `Reload` button; the frame does not load again by itself. When the artifact is gone, the bar says so. The frame of a Markdown artifact gets its address from the script of the page, with the theme of the page in the query `theme`; with no script, the page shows the frame in Torch Light. |
-| `/a/<slug>` | The artifact. An HTML artifact goes out as stored. A Markdown artifact goes out as a page that holds the source as text and renders it in the browser with `marked`. A fenced code block with a language name gets syntax colors from `highlight.js`, which the page loads only when it has such a block. A language that `highlight.js` does not know stays plain text; the page does not guess a language. With a bare `?thumb` from an older client, the page loads no library past `marked`. With the query `theme` and one of the eleven theme names, for example `theme=lavender-dark`, the Markdown page shows that theme; each other value counts as no value. An HTML artifact keeps its own colors. |
-| `/api/state` | `{"state": <text>, "count": <number>}`. The list poll also returns `archiveState`, a hash of all archived items and the retention setting. The state is a hash of the slugs, their created times, their versions, their thumbnail keys, their archive status, their move IDs and the retention setting. The version is the time of the last change, then ` r<revision>` when `revision` is above 0, so two changes in one second give two versions. `/api/state/<slug>` adds `"artifact": {"version": <text>}`, or `"artifact": null` when the artifact is gone. The answer can be up to 2 seconds old: the server keeps its last read of the store for 2 seconds, so many open pages cost one read. |
-| `/walkr` | `303 See Other` to the Walkr Compare page on this origin, `Location: /_walkr/compare/g/<secret>`. The server first runs `walkr-compare --here open`, which starts the live Walkr server when none runs. A text page instead when Walkr is not installed (200), when the request comes from a foreign page or, on Linux, not provably from the user of the server (403), or when the program on the port of the Walkr record is not the recorded server or no address came (503). See [the page /walkr](#the-page-walkr). The secret is not a field of the Walkr record, and the answer holds no field of the record (no port, no PID, no agent token). |
-| `/travelr` | Read-only progress overview drawn from `~/.local/state/tenant-servr/travelr/page.json` (schemaVersion 3). Serves the built SvelteKit app fallback page (`Cache-Control: no-cache`, CSP with the SHA-256 hash of its inline start script) for `/travelr` and paths below it when `appPages` names `travelr` and a matching build exists; otherwise serves the classic server-rendered page. Behind the login. See [The Travelr page](#the-travelr-page). |
-| `/_app/<file>` | Precompressed (`.br` and `.gz`) assets of the active app build. `/_app/immutable/*` answers `Cache-Control: public, max-age=31536000, immutable`; other build files answer `no-cache`. Outside the login on loopback and the public origin (kit files with no user data, like `/static/`). |
-| `/api/v1/session`, `/api/v1/travelr/...`, `/api/v1/artifactr/...`, `/api/v1/configuratr/...` | The JSON reads for the app shell (current signed-in user and role, and the sections of `appPages`), the Travelr data one part at a time, the Artifactr lists, and the Configuratr inventory and explanations. Behind the login (401 with no sign-in). See [The Travelr page](#the-travelr-page) and [The app front end](#the-app-front-end). |
-| `/api/v1/band/counts` | `{"counts": {"artifactr": {"count": <n>, "label": <text>, "slugs": [<slug>, ...]}, "walkr": {...}}}`: the counts of the badges on the Artifactr and Walkr links of the band, for the signed-in user. `slugs` names the artifacts of the Artifactr count, the rows with the mark "New". A count that cannot be read is left out; `walkr` is absent when Walkr is not installed. Behind the login (401 with no sign-in). See [The count badges of the band](#the-count-badges-of-the-band). |
-| `/configuratr` | The page of the kit of this host: modules, harness settings, skills, models and explanations. Behind the login. On the local address it can change allow-listed settings; on the public address it is read-only. See [The Configuratr page](#the-configuratr-page). |
-| `/healthz` | `{"status": "ok", "service": "tenant-servr", "pid": <pid>, "uid": <user ID>, "schema": 2, "port": <port>, "modules": [...], "pages": {...}, "login": {"path": "/login"}}`. Outside the login. `pages` holds paths: `root`, `artifactr`, `travelr` and, with Walkr, `walkr`. `modules` always has `artifactr` and `travelr`. With Walkr, `modules` has `walkr` and the key `walkr` is `{"socket": "open"}` or `{"socket": "closed"}`. |
-| `/d/<slug>` | The download of an artifact: the stored file, unchanged, with `Content-Disposition: attachment` and the empty sandbox policy. The file name is the last path part of the original name with control characters removed; a name that is hidden, ends with a dot, or is longer than 200 bytes becomes the slug with the extension of the content type. `filename` holds only letters, digits, `.`, `-` and `_`, with `_` for each other character, also a quote; a name with another character also goes whole and percent-encoded into `filename*`, a quote as `%22`. |
-| `/_walkr/compare/...`, `/_walkr/feedback/...`, `/theme.css`, `/theme.js` | The Walkr Compare page, passed to the live Walkr server (see [The Walkr pass](#the-walkr-pass)). |
-| `/static/<file>` | The style and script files of `server/web/`. Servr adds `?v=<first 16 hex digits of SHA-256>` to each URL. The hash covers the served bytes before compression, including the versions of script imports. Only the current version gets `Cache-Control: public, max-age=31536000, immutable`. A missing or wrong version gets `no-cache` with an `ETag`. A matching `If-None-Match` gets 304 without a body. Restart servr after a file change to refresh the in-memory copies and hashes. Chrome does not cache the files that a sandboxed artifact page loads, so these files come in full each time. |
-
-`POST /api/archive/<slug>`, `POST /api/restore/<slug>`, `POST /api/delete/<slug>` and `POST /api/seen/<slug>` require a loopback peer and Host, or a public request. Send exactly one `Origin` that matches the HTTP host and port; a public request sends the public origin. Send `Sec-Fetch-Site: same-origin` or omit it. The body must be a JSON object with `Content-Type: application/json` and a `Content-Length` of at most 1024 bytes. The routes allow no cross-origin requests. The delete route deletes only an archived item; for an item outside the archive it answers 409 and deletes nothing. Each route requires an admin session, an allowed proxy login on the public origin or the local CLI token. Linux also requires the socket to belong to the server user.
-
-Send `{}` for one slug. A successful answer includes the slug. The app sends the displayed `version` and `moveId` for all four actions. The server checks both under the directory lock. A replacement, an intervening move or a repeated conditional move gets 409 with the code `CHANGED`. An interrupted replacement gets 409 with the code `REPLACE_INTERRUPTED` (see `--replace` above). An archive or restore with these fields returns the new `moveId` for Undo. The ID combines the slug, content revision and move counter. An empty ID means no recorded move for this revision. Stop every old store writer before the new app accepts writes. A seen write requires a live artifact. It marks only the signed-in user's record without opening the viewer or changing artifact metadata.
-
-`POST /api/configuratr/preview` and `POST /api/configuratr/save` change one allow-listed setting (see [Edits on the local address](#edits-on-the-local-address)), and `POST /api/configuratr/snapshot` with the body `{}` uploads a snapshot of the page (see [The other host and the snapshot](#the-other-host-and-the-snapshot)). They need the local address (a public request gets 404), an admin session (the local CLI token is not enough: 401), exactly one `Origin` equal to the origin of the server and `Sec-Fetch-Site: same-origin` or none (403), `Content-Type: application/json` and a `Content-Length` of at most 16384 bytes. Linux also requires the socket to belong to the server user.
-
-The classic pages at `/artifactr`, `/artifactr/archive`, `/v/<slug>`, `/travelr` and `/configuratr` use `Cache-Control: private, no-cache`. The built app shells of Artifactr, Travelr and Configuratr use `no-cache`. Login, logout, key responses, artifact documents, downloads and responses that renew a session use `no-store`.
-
-On Back or Forward, the browser can restore a document from the back/forward cache or the HTTP cache. With JavaScript on, these classic pages and the built app shells stay hidden until `HEAD /api/v1/session` confirms the session.
-The app shells also hide open dialogs during the check, and both show a neutral tab title until the check passes. The classic viewer sends a neutral title and names its artifact in the tab only when its script runs: at a normal load or after a good check. A 401 answer sends the browser to `/login`, which comes back to the page after the login. Any other failed check, or no answer in five seconds, keeps the page hidden: an app shell shows a short message with a Try again button, and a classic page shows its reload link. This notice is a modal dialog of its own, above a dialog that was open before Back or Forward, and Escape does not close it. A successful check shows the page at its earlier scroll position. A normal load does not wait for this check. If the classic script fails to load, the classic page shows only a reload link and a short message. With JavaScript off, the browser shows the classic page without this check.
-
-HTML responses send `Cross-Origin-Opener-Policy: same-origin-allow-popups`. Except on `/a/`, they also send a `Permissions-Policy` that blocks unused features such as camera, microphone and location. Only the same origin can write to the clipboard, for Copy in Memory. JSON and API responses send `Cross-Origin-Resource-Policy: same-origin`. The server omits this header on `/a/` and `/static/` so sandboxed frames can load their resources.
-
-Each document answer from `/a/<slug>` has the policy `sandbox allow-scripts allow-popups allow-forms allow-modals allow-downloads; frame-ancestors http://<host>`, where `<host>` is the admitted `Host` value of the request. So only a page of this server can frame an artifact. The policy does not use `'self'`, because the web view of Sheprd then refuses the frame. A `[::1]` host keeps `'self'`, because a host source of the policy cannot hold an IPv6 address. With no `allow-same-origin`, a stored page gets an opaque origin and cannot act as the server origin. The index and the viewer are pages of the server origin. Their policy allows only the scripts, the styles, the frames and the requests of the server origin, and no inline script or style. The index and an app shell that serves it also allow images from this origin. Each value of `meta.json` goes into them escaped.
-
-### Run as a user service
-
-On macOS, run `servr start` by hand after login; the systemd instructions below apply only to Linux.
-
-`servr start --foreground` does the checks of `servr start`: the lock, a running server, a free port and the admin key. It writes the state file with its own PID, sends stdout and stderr to `server.log`, and then becomes the server process with the same PID. It has no health wait and prints no address. When a server runs already, it starts no second one and exits 0. `servr off`, `servr off --keep-walkr` and `servr status` work as with a background start.
-
-The user unit `systemd/tenant-servr.service` runs this form, so servr starts after a reboot and again after a crash. Run `servr start` once by hand first: the first start makes the admin key in a password system, and a unit cannot unlock one.
-
-1. Stop a background server: `servr off --keep-walkr`.
-3. Install and start the unit:
-
-   ```sh
-   install -D -m 644 packages/servr/systemd/tenant-servr.service ~/.config/systemd/user/tenant-servr.service
-   systemctl --user daemon-reload
-   systemctl --user enable --now tenant-servr
-   ```
-
-   The unit starts `~/.local/bin/servr`. On Linux, a start at boot with no login needs `loginctl enable-linger $USER`.
-
-`servr off` ends the server with exit 0, and the unit then stays stopped (`Restart=on-failure`); the next boot or `systemctl --user start tenant-servr` starts it again. `systemctl --user stop tenant-servr` sends the same SIGTERM. A crash or another exit code restarts the server after 5 seconds. The log of the server stays `~/.local/state/tenant-servr/server.log`; `journalctl --user -u tenant-servr` shows the lines of the CLI before the server starts. To go back to a background start: `systemctl --user disable --now tenant-servr`, then `servr start`.
-
-## The login
-
-The pages of the server need a login: the user `admin` and a key. No setting turns the login off.
-
-- The first `servr start` makes the key when no verifier file exists: 32 random bytes, written as base64url. It writes the key into a password system, reads it back and compares it, and only then writes the verifier file. Then it starts the server. `start` prints one line `login:` with the store and the item before the URL. The server never gets the key or a credential of a store.
-- The verifier file is `~/.config/tenant-servr/admin-login.json`, mode 0600. It holds the user name, the scrypt parameters, the salt, the hash, the store kind, the item reference, the creation time and a generation ID. It never holds the key. The server checks the file at each request that needs the login, so a new key ends each session with no restart. With no valid verifier file, the server signs in nobody.
-- `servr setup --key-store auto|keychain|bitwarden|vault|file` writes the key `keyStore`. The default `auto` takes the first usable store in this order: the macOS Keychain when `security` works (macOS only), Bitwarden when an unlocked session exists, Vault when `VAULT_ADDR` is set and `vault token lookup` works. `auto` never takes the file store. A store whose check fails (a timeout, a program that does not start, a `bw` with an old Node) counts as not usable in `auto`: one line names the reason, and the order goes on. With an explicit store, the same failure exits with code 6 and names the fix.
-- With no usable store, `start` exits with code 6, starts no server and writes no verifier file. The message names the two ways out: unlock a password system (for Bitwarden, sign in to `bw` first, then run `export BW_SESSION="$(bw unlock --raw)"` with shell tracing off and retry in that shell), or choose a store with `servr setup --key-store`. A store that takes the key but gives another value back also exits with code 6 and writes no verifier file; the message names the item.
-- `servr login status` prints the store, the item, the creation time, the path of the verifier file and whether the running server uses it. `servr --json login status` prints the same facts as one JSON object. Neither prints the key. Both say when a `pending` entry exists.
-- `servr login rotate` writes a new key into the store of the setting. With the setting `auto`, it uses the store of the item that holds the key now, and it edits that item. It prints the store and the item. First it reads the item of the verifier: the item of the `pending` entry when one exists, else the active item. A `pending` entry of a new Bitwarden item has no item id yet, so then it reads the active item. It keeps the one hash that fits the key of that item. When the read fails, or the item holds a key that no hash fits, it changes nothing and exits with code 6. Then it writes the verifier with the kept hash and a second entry `pending`, the hash of the new key: the server then takes the stored key and the new key, and the sessions stay. Then it writes the new key into the store and reads it back. Only after a good read-back does the verifier get the new key alone and a new generation, which ends each browser session. A rotate that fails after the `pending` write keeps that entry, so the key that the store holds works, whichever one it is; the message says so. A new `servr login rotate` makes it whole when the item of the verifier can be read; else run `servr login rotate --fresh`. In an agent session, `/servr rotate` runs it.
-- `servr login rotate --fresh` writes a new key into a new item of the store of the setting, as a first start does, and reads no old item. So it recovers when one store works. The old Bitwarden item stays in its store; the Keychain, Vault and file stores have one item each, which gets the new key. It keeps the active hash until the read-back, and a good read-back ends each browser session. A failed first start or `--fresh` can leave an extra Bitwarden item of the same name; `servr login status` names the item in use.
-
-The stores:
-
-| Store | Item | Write and read-back |
-|---|---|---|
-| `keychain` | An internet password: server `127.0.0.1`, the port, account `admin`, protocol `http`. | `security -i` reads the `add-internet-password -U` command from standard input; `find-internet-password -w` reads it back. |
-| `bitwarden` | A Login item `tenant-servr admin (<host>)` in no folder, user name `admin`, the key as the password, the URI `http://127.0.0.1:<port>`. | The CLI encodes the item JSON as `bw encode` does (base64 of the UTF-8 text), then runs `bw create item` or `bw edit item <id>`, each from standard input; `bw get item <id>` reads it back. The CLI runs `bw` only in two forms. A direct Node script (its first line is `#!/usr/bin/env node`, or an absolute path that ends in `/node`): the CLI takes the real path of that Node (for `env node`, the first `node` on the `PATH`), runs `<node> --version`, needs version 20 or later, and runs each `bw` call with that same Node. A native program (an ELF or Mach-O file) runs directly. Each other file, for example a shell wrapper, does not run, because it can start an old Node itself; with `auto` one line names the file and the order goes on, and with `bitwarden` the CLI exits with code 6. An older Node can throw away the stored keys of an unlocked session. The CLI uses `BW_SESSION` first. Without a nonblank value, it can read an optional cache younger than 12 hours: `$XDG_RUNTIME_DIR/tenant-credsync/bw-session`, or `/dev/shm/tenant-credsync-<uid>/bw-session` when `XDG_RUNTIME_DIR` is empty or unset. The CLI never writes this cache. The session goes to `bw` only in its environment. |
-| `vault` | The KV field `key` at `kv/tenant-servr/<host>/admin`. | `vault kv put -mount=kv ... key=-` with the key on standard input; `vault kv get -field=key` reads it back. |
-| `file` | `~/.config/tenant-servr/admin-key`, mode 0600. | Only when you choose it: for a computer with no password system. |
-
-`<host>` is the short host name. The key is in no argument of a store program, no output and no log line. Each store program runs by its absolute path and gets an environment from an allow list:
-
-| Program | Variables |
-|---|---|
-| each | `PATH`, `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_*`, `TZ`, `TMPDIR`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`, `XDG_RUNTIME_DIR`, `SSL_CERT_FILE`, `SSL_CERT_DIR` |
-| `security` | only these |
-| `bw` | also `BW_SESSION`, `BITWARDENCLI_*`, `NODE_EXTRA_CA_CERTS`, `NODE_NO_WARNINGS` and the proxy variables (`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, `ALL_PROXY`, also in lower case) |
-| `vault` | also `VAULT_*` and the proxy variables |
-
-So `vault` and `security` get no `BW_SESSION`, `bw` gets no `VAULT_TOKEN`, and `security` gets no proxy variable. A Vault token helper that needs another variable (for example `SSH_AUTH_SOCK`) is not supported: set `VAULT_TOKEN` instead. The verifier file and the `file` store are synced to the disk before and after each replace.
-
-The browser session:
-
-- `GET /login` is a plain HTML form that works with no script. Its page has its own policy with `form-action 'self'`; each other page keeps `form-action 'none'`. `POST /login` checks the user name and the key in constant time. Its `next` field takes only a relative path of this server that starts with one `/`; else the target is `/artifactr`. The log holds no posted body.
-- A session ends 7 days after its last request, at a logout and at a new key. It survives a restart of the server: see [the session file](#the-session-file). The loopback cookie is `tenant_servr_<port>`, because a browser sends a cookie of `127.0.0.1` to each port: `HttpOnly`, `SameSite=Strict`, `Path=/`, `Max-Age` of 7 days. It goes out again at most once a day. It has no `Secure` flag on loopback, because the server speaks plain HTTP there. On the public origin, which is `https`, it has the `Secure` flag and `SameSite=Lax`: a link from another site, for example the Herdr app, then opens a page with the live session. Each write there still needs the exact public `Origin`. A public request with two values of the cookie name has no session. Spaces and tabs around each part of a `Cookie` field do not count.
-- On the public origin (HTTPS), the cookie starts as `tenant_servr_<port>`. A successful `servr login rotate` sets `hostCookie` in the verifier when it changes the generation. The server then accepts and sets only `__Host-tenant_servr_<port>` on HTTPS. The prefix requires `Secure`, `Path=/` and no `Domain` attribute. A pending rotation keeps the current name.
-- After 5 failed logins, the server refuses each login for 30 seconds with 429 and `Retry-After`. One counter serves the server, because each peer is loopback; public requests count on the same counter.
-- The band of each page of the server has the link `Log out`, a `GET /logout`: the artifactr pages, the Memory section, and the Walkr Compare page when this server passes it or when it comes on the public origin (not on the own port of Walkr). On loopback, a successful `GET /logout` ends the session and sends only `"cache"` in `Clear-Site-Data`. A cross-site request carries no `SameSite=Strict` cookie there, so it ends no session. A `GET /logout` whose `Origin` or `Sec-Fetch-Site` names another origin gets 403, as the archive writes do. A `GET /logout` whose `Sec-Fetch-Dest` is present and is not `document` gets 403 and ends no session, so a frame cannot log the owner out.
-- On the public origin, a link of another site carries the `SameSite=Lax` cookie, and a browser can send no fetch metadata. So there `GET /logout` only shows a page with the button `Log out` and ends no session. The button sends `POST /logout`, which ends the session only with exactly one `Origin` header equal to the public origin. `POST /login` needs the same `Origin`. Successful `POST /logout` responses on the public origin send `Clear-Site-Data: "cache"` only. The server revokes the session and expires its own cookie. This keeps other sites signed in and preserves local storage and service workers.
-- Behind the login: each local request and each public request but the routes below, also `/`, `/artifactr`, `/v/`, `/a/`, `/d/`, `/api/state`, `/walkr` (on loopback), the Walkr pass (on loopback), `/memory/` and the archive writes. A page request with no session gets `303` to `/login?next=<path>`; a JSON, download, write or pass request gets 401 with no data. The check comes before the passes; the Walkr pass and the Memory pass keep their own headers to the children.
-- Outside the login: `/login`, `/logout`, `/healthz` (the CLI asks it before it knows the program on the port; it holds no store data), `/static/` (kit files with no user data: a sandboxed artifact frame has an opaque origin and sends no cookie), `/events/v2` (its own token), and `GET /walkr` and the pass list of the Walkr page on the public origin (see [A public origin for the server](#a-public-origin-for-the-server)). The local CLI token is not valid for a public request: it gets 401.
-
-The command line: each run of the server writes a new local token to `~/.local/state/tenant-servr/cli-token`, mode 0600. The CLI sends it in the header `X-Tenant-Servr-Token`, only to a server whose `/healthz` PID is the PID of the state file; the server compares it in constant time. It is not the event token. The CLI never reads a password system for a call. `status` and `login status` use it to ask the server for its verifier. A running server from before the login gets one `note:` line in `start` and `status`: run `servr off`, then `servr start`.
-
-### The count badges of the band
-
-The band shows a count badge on the Artifactr link and on the Walkr link. A count of 0 or a failed read shows no badge.
-Each badge has an accessible label, for example "3 artifacts not opened".
-
-- Artifactr: the artifacts that the signed-in user has not opened. An artifact counts until that user opens its viewer page `/v/<slug>` or marks it as seen. An archived artifact does not count.
-- Walkr: the Compare and Feedback sessions that wait for the owner, the "N waiting" count of the Walkr page. A Compare session waits while it is open. A Feedback session waits while it is open or partial, unless it waits for the agent: an answer that no agent read yet, an item that waits for its next round, or a pending Expand request. An archived session does not count. The server reads the session records under `~/.local/.walkr/` directly, with the reader of the event channel. It sends the Walkr server no request, so the count holds also while that server does not run.
-- The seen marks: `~/.local/state/tenant-servr/artifactr-seen.json`, mode 0600, one list of slugs for each user. The `meta.json` of an artifact does not change. The file also holds the rollout time: the first start of the server with this file writes it, and each artifact created up to that time counts as opened. A file that cannot be read gets a new rollout time, so the badge starts at 0 again.
-- The user: the user of `/api/v1/session`. A local request with the CLI token and no session counts as the admin login.
-- The pages: the band reads `GET /api/v1/band/counts` on load, every 60 seconds while the page is visible and at once when the page is shown again. The Artifactr list and its archive page also ask a read when a row joins or leaves them. A server-drawn band, the Walkr page through servr and the memory viewer inside servr load `/static/band-counts.js` for this; the app shell draws the badges itself.
-- The list: each row of the Artifactr list that the badge counts shows the word "New" after its title, in the table and in the gallery. The marks come from the same read as the badge, so they change together; a download or `Open alone` does not open an artifact. The button `New only (<n>)` beside the filter shows only these rows, together with the text filter and the repo; `<n>` is the count of the badge, and at 0 the button is off. With no count (a failed read), the app shows no seen status and cannot select all new artifacts.
-
-### The session file
-
-The server keeps the browser sessions in `~/.local/state/tenant-servr/sessions.json`, the folder of `cli-token`, so a restart or an update of the server ends no session.
-
-- The file holds one row for each session: the SHA-256 of the session id in hex, the generation of the verifier, the time of the last request and the time of the last cookie, in seconds of the system clock. It never holds the session id, so a copy of the file opens no session.
-- The server writes the file at a login, a logout and a cookie renewal, not at each request. It writes a new file of mode 0600 in the same folder, syncs it and renames it over the old one. A write that fails gives one line in `server.log`; the sessions of the running server stay.
-- The server reads the file at its start. It drops each row whose last request is older than 7 days and each row of another generation; for a row of another generation, it writes the file again. So a new key ends each session, also when the server was stopped during the rotate.
-- After a restart, a session can end up to one day earlier than with no restart: the file has the time of its last write, not of the last request.
-- A missing file gives no session. A file that is a link, is not a regular file, is not of the user of the server, has another mode than 0600, has more than 1 MiB, or is not valid JSON of this form gives no session and one line in `server.log`. The server does not stop. The next login writes a new file in its place.
-- After a restart, the first request of a session from the file renews no cookie; a later request renews it as before.
-
-## The look
-
-The pages of the server origin (the root page, the index, the viewer, the text pages of `/walkr` and the page of an unknown address) have the design of Walkr: the band at the top with the mark of the page, and the same chips, fields and focus ring. The default theme is Torch Light: the navy band, the yellow mark, teal actions. The Markdown view of an artifact has the same colors. An HTML artifact keeps its own colors inside its frame.
-
-- The colors and the fonts are the tokens of the eleven themes in `server/web/theme.css`. The values are a copy of the palettes of `packages/walkr/src/theme.css`, the source of the values. The package has its own copy because it works with no Walkr. A test of `tests/test_servr.py` compares the palette of each theme in the two files when both exist: change the values in Walkr first, then in the copy.
-- Four themes also have the chat tokens, the 63 colors of a chat view: Torch Light (`torch-light`), Statue Light (`statue-light`), Statue Dark (`statue-dark`) and Soft Day (`day`). In the two files, they are one block at the end of the own rule of each of these themes. The form of the blocks is a compatibility contract: external programs can read the blocks, so the form below is fixed. A change of the form breaks such a program:
-  - The own rule of a theme is the rule whose selector list holds `:root[data-theme="<theme>"]`. In `server/web/theme.css`, the rule of Torch Light has the selector list `:root, :root[data-theme="torch-light"]`; each other rule with a block has that one selector alone.
-  - The marks are these two lines, each with two spaces before it and nothing after it:
-
-    ```css
-      /* chat-tokens:start */
-      /* chat-tokens:end */
-    ```
-
-  - Between the marks there are 63 lines and no other line. Each line holds one token and matches `^  --chat-[a-z0-9-]+: (var\(--[a-z0-9-]+\)|#[0-9a-f]{3,8});$`. The name is the name of the token in the chat design with each `_` as `-`: `primary_hover` is `--chat-primary-hover`. Each block has the same tokens in the same order, the order of the chat design.
-  - The value has one of two forms. `var(--<token>)` names a palette token of the same file; its color for the theme comes from the rules of that file that apply to the theme. Else the value is a hex color in lower case: a color that no palette token has, or a color whose palette token one of the two files leaves out. A value has no `color-mix()`, and a `var()` has no second argument.
-  - The other seven themes have no block. The rule of Torch Light in `server/web/theme.css` is also the bare `:root` rule, so a chat token in one of these themes has the Torch Light declaration there; in the Walkr file it has no value.
-- The `Theme` list of the band has the eleven themes of Walkr, with the same values, names and order. The choice is the value of the browser storage key `human-review:theme`, the key of Walkr. The Walkr page runs on this origin, so one choice serves both. A page applies the stored value as it is and writes the chosen value as it is. With no value or an unknown value, a page shows Torch Light and writes nothing. The system setting of the reader (`prefers-color-scheme`) does not count.
-- `theme.js` is a plain script in the head of each page, before the styles. It sets the theme before the first paint, so a page never shows the other theme first. With no script, a page shows Torch Light.
-- An artifact answer is sandboxed and has no storage. So the page that frames a Markdown view gives it the theme in the query `theme`, and the viewer sends the new name as a message when the reader changes the theme.
-
-## Retention
-
-`artifactr retention` prints the setting. `artifactr retention <days>` (1 to 3650) sets the key `retentionDays`; `artifactr retention none` removes it. With no setting, the server deletes nothing. The server sweeps at its start and then once an hour, and it reads the setting at each sweep. A sweep deletes only a directory of the store whose name is a slug, whose `meta.json` can be read, and whose last change is older than the limit. Before it deletes an artifact, it takes the lock of `--replace` and reads `meta.json` again, so an artifact that a replace just renewed stays. It deletes as `delete` does; the server log names a scratch directory that stays. The last change is `updatedAt` when it exists, else `createdAt`. The `expires:` line of `upload` and `artifactr list` use the same rule. The sweep keeps an artifact with the marker of an interrupted replacement (see `--replace` above). `artifactr retention <days>` counts these artifacts apart, names them and gives the repair.
-
-## Configuration
-
-`servr setup [--port N] [--public-origin ORIGIN | --no-public-origin] [--key-store STORE]` and `artifactr setup --remote HOST | --local` write the one configuration file `~/.config/tenant-servr/config.json` (in `$XDG_CONFIG_HOME/tenant-servr/` when that variable holds an absolute path) with mode 0600, and keep each other key, also `appPages` and `publicAuthentikUsers` (see [The app front end](#the-app-front-end) and [the Authentik login on the public origin](#the-authentik-login-on-the-public-origin)).
-Each command works with no configuration file. The keys `origin`, `tokenFile` and `clone` of an earlier design stay in the file; the CLI ignores them, and `artifactr doctor` names them.
-
-### The app front end
-
-The config key `appPages` lists the sections that servr serves from the static SvelteKit app in `packages/servr/app/`: `travelr`, `artifactr` and `configuratr`. For example, `"appPages": ["travelr", "artifactr", "configuratr"]` in `~/.config/tenant-servr/config.json`.
-
-The key also takes the name `walkr`. That name switches the Compare page of the Walkr server to the Walkr app (`packages/walkr/app/`, built by `walkr build`); the Walkr server reads the key at its start (see [The app page](../walkr/docs/compare.md#the-app-page-optional)). servr serves no page for this name: `/walkr` stays the redirect, the band link to Walkr stays a full-load link, and `/api/v1/session` does not list it. The pass of the Compare page also passes the build files of the Walkr app, `GET /_walkr/compare/_app/<path>`; see [The Walkr pass](#the-walkr-pass).
-
-- `travelr`: `/travelr` and the deep links below it (`/travelr/repos`, `/travelr/repos/<name>`, `/travelr/initiatives/<id>`).
-- `artifactr`: `/artifactr` and `/artifactr/archive`. Select a title to open the artifact. Select the picture or the line below the title to inspect the details without marking it seen. The app shows the stored picture or a type tile. Both lists start in creation order across repos. Choose `Group by repo` to group exact names. On a phone, use `Filters` and `Select`. While `Select` is on there, the title is no link: it shows the details, so a tap does not lose the checks.
-  - Check rows individually or Shift-click a range. Page and group checks apply to the current page. Checks follow slugs across pages. `Select all new` takes all current unseen slugs across pages without a search or repo filter.
-  - The app writes one slug at a time. Live items support Archive and Mark as seen. Archived items support Restore and Delete. Review the full list before you confirm deletion. There is no Undo for delete or seen. Archiving does not stop expiry. You can undo confirmed moves and retry failed items. Check unknown results before retrying.
-  - The reads:
-  - `GET /api/v1/artifactr/items?state=live|archived&page=N`: one page, its number, page count, matching total, repo counts, store counts, state and retention. Both lists accept `sort` (including `created`), `dir`, `group=repo`, `filter` and `repo`. The live list also accepts `view=gallery` and `new=1`. Both item reads include revision, title source, archive time and expiry when known. Older clients can still send `cursor=<next>`. If the cursor row disappears, only descending time order can resume. Other orders return `400 BAD_CURSOR`.
-  - `GET /api/v1/artifactr/changes?since=<state>`: each artifact that is new or changed since that state value (also one that moved to or from the archive) and the slug of each artifact that left the store. The server keeps the last 8 state values in memory; an older value answers `reset: true`. The current app requests its page again instead of downloading all changes.
-  - They have the rules of `/artifactr`: GET only, the local address and the public origin, and a sign-in (401 with no sign-in).
-- `configuratr`: `/configuratr`. The app page shows the values of the classic page (see [The Configuratr page](#the-configuratr-page)) in one matrix: a row for each function, a column for each harness of this edition and a state column.
-  The rows that differ between the harnesses come first. A module has one state for the host, so its cell covers each harness column. On the local address:
-  - A click on a cell opens a small dialog below it with the control of the value: a switch, a dropdown, a number, the tool set of `defaultTools`, or the fields of a Herdr role. A change shows the diff of the server. `Save now` writes that one entry. `Cancel` drops the change. `Escape` drops it only when the focus is inside the small dialog. Elsewhere, including in the detail sheet, `Escape` keeps the draft.
-  - A click on a row name, or on the cell of a list, opens the detail sheet at the right side: the controls of each harness, the raw JSON (read-only) and the guide.
-  - A dashed cell with a lock is a value that the page does not write. Its dialog gives the reason.
-  - The writes are the routes of the classic page, with the same bodies and the version of the preview. After a save, the page reads the inventory again. A refused save (for example, the file changed after the preview) shows the message of the server and keeps the value. The cell then takes no other change until `Reload`, which reads the files again and makes a new diff. When a file is gone at that read, a notice names each removed change with its value.
-  - On the public origin each cell has a lock.
-  - An anchor of the address opens its place: `#skills` a group, `#x-<name>` the guide of an item.
-
-  The reads:
-  - `GET /api/v1/configuratr/inventory`: the data of the page with no explanation text, and `edit`. Only the local address (`edit: true`) gets the facts of the edit controls: the kind of each key, the current Herdr cells, the lock notes and the version token of the skills table, and the snapshot button. The public answer has `edit: false` and none of these. The server builds both from the scrubbed data of the classic page, so the never-list holds for them too.
-  - `GET /api/v1/configuratr/explanations/<id>`: one explanation with its part of the module guide; it runs no inventory. An unknown id answers 404. The page draws the Markdown with `/static/chat-markdown.js` and `/static/vendor/marked.umd.js`, which it loads when the first explanation opens.
-  - They have the rules of `/configuratr`: GET only, the local address and the public origin, and a sign-in (401 with no sign-in).
-- The links of the band: `GET /api/v1/session` names the sections of `appPages`. The shell makes a link inside the app to each of them, and a full-load link to each other section, so the server draws its classic page.
-- Build command: `servr build [--if-needed] [--no-install | --ci]`. It finds Node 24 (`>=24 <25`, checking `SERVR_NODE`, `PATH`, nvm, Homebrew, fnm, volta and asdf), runs `npm ci --ignore-scripts` when `node_modules` is absent or out of date, runs `svelte-kit sync` and `vite build` with a deterministic `version.name` derived from the app source hash, writes the precompressed `.br` and `.gz` build outside the checkout into `~/.local/share/tenant-servr/app/<source hash>/` (`$XDG_DATA_HOME/tenant-servr/app/`), and switches `~/.local/share/tenant-servr/app/current` in one atomic rename. No build output is committed or kept in the checkout.
-- Live reload and fallback: the server reads the build as one unit (the fallback page, the SHA-256 CSP hashes of its inline script and the file list) and reloads it automatically when `servr build` switches `current`. When `appPages` omits a section, when `current` is absent, or when the build's source hash does not match `packages/servr/app/`, the section serves its classic server-rendered page.
-- Rollback: remove the section name from `appPages` (or remove the `appPages` key) in `~/.config/tenant-servr/config.json` and restart `servr`. The classic pages stay in the codebase.
-
-## The migration
-
-An earlier kit version had other names for the server, its CLI and its folders. servr reads only its own names. `servr migrate` copies the configuration files of the server and the store of the earlier version into the folders of servr, one time on each host. It deletes and moves nothing, and it leaves each other file of the old configuration folder, for example a token of the hosted artifact service. It refuses while a server of the old or the new version answers on the configured port, and it refuses a target that holds other content; a second run says `already migrated`. `servr migrate --dry-run` prints the plan and changes nothing. The steps of a host are in [the update guide](../../UPDATE.md#the-servr-rename).
+Warning: a proxy that filters cookies by the old name blocks each login over HTTPS after the first `servr login rotate`. See [change the cookie name after a new key](docs/proxy.md#change-the-cookie-name-after-a-new-key).
 
 ## A remote store over SSH
 
-Use a remote store when the agents run on one computer and you view the pages on another, for example your desktop computer, which you reach over SSH. On the computer of the agents, run `artifactr setup --remote HOST`. HOST is an SSH destination: a host alias of your SSH configuration, a host name, or `user@host`, of letters, digits, `.`, `_` and `-`. `artifactr setup --local` removes the key `remote`. The global option `--here`, for example `artifactr --here list`, uses the store of this computer for one call.
+`artifactr setup --remote HOST` sends each page to the computer HOST. See [store pages on another computer](docs/remote-store.md).
 
-With the key, `upload`, `thumb`, `list`, `archive`, `restore`, `delete` and `open` run `artifactr --here <command>` on HOST with one `ssh` call each, and give its output and exit code. `ssh` runs with `BatchMode=yes`, so it asks for no password: HOST needs a key login that works without a prompt. HOST needs the commands `artifactr` and `servr` on its `PATH` or in `~/.local/bin`. The other commands work on this computer. `doctor` also prints `remote: HOST` and checks that `servr --json status` on HOST answers. Then it reads the browser of HOST from `artifactr doctor` there.
+## Skills that stay off after an install
 
-`upload` scans the file on this computer first. Only after that scan do the bytes, the file name, the title and the repo name go to HOST, on the standard input of `artifactr --here upload - --name FILENAME`, with the size and the SHA-256 of the file. A CLI outside a kit tree has no scanner: it warns and sends the file without a scan, as it stores a local upload. HOST refuses a stream that does not match the size and the hash, so a connection that ends in the middle stores nothing. HOST scans the file again and stores it; this computer stores nothing. A picture of `--thumb` follows the file on the same standard input, with its own size and SHA-256 (`--thumb - --thumb-size --thumb-sha256`), and `thumb` sends the slug and the picture the same way (`thumb --size --sha256 SLUG -`). HOST makes the picture with its own isolated child. The output has one more line, `on: HOST`. The `view:` link and the address of `open` are valid on HOST, not on this computer. `open` starts no browser for a remote store. `list`, `archive`, `restore`, `delete` and `open` send only the command and the slugs.
+On the Configuratr page, you can turn a skill off for one agent program, and an install keeps that choice. See [turn a skill off or on](docs/configuratr.md#turn-a-skill-off-or-on).
 
-`artifactr upload - --name FILENAME` reads the file from standard input. Only the last path part of the name counts.
+## All pages
 
-The same key moves the Compare sessions of Walkr to HOST: `walkr-compare` then runs its commands there (see "Remote mode" in `packages/walkr/docs/compare.md`).
-
-When `ssh` gets or keeps no connection (exit 255), when HOST has no `artifactr` command, or when HOST gives no answer in time, the command exits 3. The message names HOST, says that the file is not stored, and names `artifactr setup --local` and `artifactr --here`. One case is open: a connection that ends after HOST finished the command. The message names it, and `artifactr list` shows the store of HOST. For `--json list`, an answer of HOST that is not one JSON array, for example the text form of an older CLI, also exits 3 and prints nothing on standard output.
-
-## The secret scan
-
-When the CLI runs from a kit tree, it runs `scripts/scan.sh --level warn tree` of the kit before each upload. The scanner gets a copy of the file in a scratch Git repository. The copy holds the bytes that the CLI read, the same bytes that go into the store. A secret or policy finding, or a scanner that does not run (for example, no Betterleaks binary), stops the upload with exit 5, and the store gets nothing. Outside a kit tree, the CLI prints one warning line and stores the file.
-
-### Test seams
-
-For tests only, not settings. Each variable holds a command line (shell words, parsed with `shlex`), and the CLI prints one warning line when it is set.
-
-- `ARTIFACTR_SCAN_COMMAND` replaces the kit scanner. The command runs in the scratch repository; exit 0 is a clean scan, exit 1 is a finding, and another exit is a scanner that could not run.
-- `SERVR_SSH_COMMAND` replaces the program `ssh` of the remote store. It gets the same arguments as `ssh`: the options, `--`, the host and the remote command line.
-
-## The sections of the web app
-
-The server is the one local web app of the kit. Its sections share one port, and each page shows the same band: a link to each section in two groups (Live with Artifactr and Walkr, then Preview with Configuratr, Travelr and Memory), and the Theme list.
-
-| Section | Address | Who answers |
-|---|---|---|
-| Artifactr | `/artifactr`, `/v/<slug>` | This server, from the store. |
-| Walkr | `/walkr`, then the shared page under `/_walkr/compare/`, with Feedback routes under `/_walkr/feedback/` | The live Walkr server, a Node process of `packages/walkr`, through [the Walkr pass](#the-walkr-pass). |
-| Memory | `/memory/` | The memory viewer of `packages/memory`, a Node child process of this server, through [the Memory pass](#the-memory-section). |
-| Travelr | `/travelr` | This server, from `travelr/page.json` in the state folder. |
-| Configuratr | `/configuratr` | This server, from the files of the kit and of the harness profiles (see [The Configuratr page](#the-configuratr-page)). |
-
-- Each section draws the band itself, from the same small markup (`nav.app-nav` with the links of the band in its two groups) and the same token names. No section is inside a frame of another one.
-- Each section has the eleven themes of Walkr, with Torch Light by default. One stored choice (the `localStorage` key `human-review:theme`, the key of Walkr) serves each section. The themes apply to the pages of the sections and to the Markdown views; a stored HTML artifact keeps its own colors.
-- The Walkr page has the links of the band only when it comes through this server or on the public origin. On the own port of the Walkr server it has none, because the other sections are not there.
-- `servr start` starts the web app and the memory viewer. The live Walkr server starts with the first use of `/walkr` or of a `walkr-compare` command. `servr off` stops all three when it can prove that the Walkr server is the one of this clone; else it names the process and the next command. Walkr stops by itself after 45 minutes of inactivity.
-- A section whose package is absent stays in the band: its page says in one sentence what is missing.
-
-## The Memory section
-
-`/memory/` shows the memory viewer of the kit package `packages/memory` (see its README): a read-only page for the memories of several memory systems. The servr package works without that package: the section then says that the viewer is not in this kit.
-
-- The viewer is a child process of this server: `node packages/memory/server.mjs --child`, on `127.0.0.1` with a free port. It starts with the server, starts again at a request when it is gone, and stops at `servr off`. It also ends by itself when this server is gone.
-- Sign-in between the two: the viewer has no login of its own. This server writes a secret of the start to the standard input of the child and adds it to each passed request in the header `X-Tenant-Servr-Parent`. The viewer refuses each request without it with 401. The secret is in no argument, no environment variable, no file and no log line, and a browser never gets it.
-- The pass sends a request only when its method and its whole raw path are in one exact list (`PASSED` in `server/memory_front.py`): `GET /memory/`, the files of the page, the API routes `sources`, `overview`, `recent`, `search` and `sources/<id>/browse|search|item`, and `POST sources/<id>/review`. A query passes only on an API route and only with the characters of an encoded form. A path with `..`, an encoded dot, a double slash, an absolute URL, a fragment or another prefix matches nothing and stays here: 404, or 405 for a `POST`.
-- The target is always `127.0.0.1` with the port of the child and the path below `/memory`. No part of a request chooses the host or the port. An answer of the child with a redirect status never goes back: it becomes 502.
-- Only the headers `Host`, `Origin`, `Accept`, `Content-Type`, `Sec-Fetch-Site` and `X-Tenant-Memory-Action` go to the child. A request with an `Origin` header that is not an HTTP origin with a loopback name gets 403. A public request may send only the public origin. On the public origin the Memory pass passes only the reads: the review write `POST sources/<id>/review` answers 404 there and reaches no child. The child gets `Host: 127.0.0.1:<port>` for a public request, because the viewer admits only a loopback `Host`, and gets no `Origin`, so the viewer refuses a review write too.
-- The viewer needs Node 24 or later and its dependencies (`install.sh --with memory`). It takes the first `node` of version 24 or later on the `PATH` of the server. When Node 24, the package or the dependencies are absent, the server still starts, `modules` has no `memory`, and `/memory/` says in one sentence what is missing.
-- The sources come from the settings file `~/.config/tenant-servr/memory-sources.json` (mode 0600; each credential is the path of a file with mode 0600). With no settings file the viewer shows synthetic sample data and says so. A settings file that is not private stops the viewer, and `/memory/` says so.
-- `servr --json status` has `memory` in `modules`, `pages.memory` and `"memory": {"state": "running"}` (or `stopped`).
-
-Warning: with a settings file, `/memory/` shows private memory. It is behind [the login](#the-login), and on Linux the Memory pass also accepts only a client socket that belongs to your user.
-
-## The Travelr page
-
-`GET /travelr` renders a read-only progress overview from `~/.local/state/tenant-servr/travelr/page.json` (`$XDG_STATE_HOME/tenant-servr/travelr/page.json` when `XDG_STATE_HOME` is an absolute path). By default (or when `appPages` does not name `travelr` or no matching app build exists), `server/travelr_page.py` and `server/web/travelr.css` draw the classic page directly from the `schemaVersion` 3 JSON data with no script required beyond `theme.js` for the theme picker. When `appPages` includes `travelr` and a matching `servr build` exists under `~/.local/share/tenant-servr/app/current/`, `GET /travelr` and deep links below `/travelr/` serve the static SvelteKit app shell, which loads the same read-only data on demand from `/api/v1/travelr/...`; no control posts anything in either mode.
-
-- The classic page shows recent coordinator sessions, wide initiative rows with path trees, stale issues, drafts and expandable repository cards.
-- The app overview groups sessions by UTC day. The pin lists repositories whose latest update failed and open issues with the `merged` stale mark. A workstream stage alone does not put an issue in the pin.
-- Choose an initiative to inspect its path tree (`initiative -> workstream -> issue`). A session can select a named initiative only if its latest milestone identifies that session. Only successful sessions qualify. Exactly one named initiative must match the session repository and milestone source.
-  - A session source must name the nonempty session key.
-  - For an event source, the link, kind, label and milestone time must match the session. A date-only milestone also needs the matching workstream update time. No other successful session in the initiative's repositories may end at that instant, even if its row shows a different source. The app checks recent and loaded earlier rows. At a page boundary, it waits until the next page rules out a tie.
-- The app repository page groups next steps above the stage tracks. Open issues with a merged mark or a draft go to **Now** first. Drafts match by repository and issue number, not by proposed workstream links. The page shows each matching draft kind. For an issue on several workstreams, **In flight** (in progress) takes priority over **Up next** (plans and ideas). Other workstream links take priority over Unsorted. **Up next** also shows remaining open unsorted issues. The matrix keeps all links, including closed issues.
-- Issue record counts describe the saved data, not a live tracker query. The repository page marks missing issue data as unavailable. If a refresh fails, it identifies any retained snapshot by its last read time.
-- Every text value from `page.json` is HTML-escaped. A link `href` is rendered as an `<a>` only when it starts with `https://`, `http://`, or a single `/`; every other value renders as plain text.
-- A missing `page.json` answers 200 with "No session is processed yet." Invalid JSON or a file without `schemaVersion` 3 answers 200 with one error line naming the file path.
-- `/travelr` is behind [the login](#the-login), also on the public origin. Sample data lives in `docs/travelr-sample.json`.
-- The JSON reads below `/api/v1/travelr/` give the same data one part at a time: `summary` (the counts, the initiative rows, the repository heads and the first 8 sessions), `sessions` (a page of 50 sessions; the query `cursor` takes the value `next` of an answer, or `sessionsNext` of the summary), `repos/<name>` (one repository card), `initiatives/<id>` (one initiative row and its path tree; the id `unsorted` names the Unsorted block), `stale-issues` (stale issue counts by reason and the list of stale issues) and `proposals` (read-only proposed tracker updates). `GET /api/v1/session` gives the signed-in user and role for the app shell. `api/openapi.json` names each answer. They have the rules of `/travelr`: GET only, the local address and the public origin, and a sign-in. With no sign-in they answer 401, not a redirect. With no `page.json` the Travelr reads answer 404 with the code `NO_DATA`; a file that the page shows as an error line gives 503 with the code `BAD_DATA`.
-- Session jobs are queued by `servr travelr job --harness pi --cwd <dir> [--session <id>] [--transcript <file>]`, which the session-start hook of Pi starts detached.
-  A job is received on the `servr` host by `servr travelr put -`, listed with `servr travelr jobs`, processed by `servr travelr run [--max N]` (started detached after `put` or local `job`; also refreshes due tracker issues and runs drift checks and read-only drafts under call limits), retried by hand with `servr travelr retry <sessionKey>`, refreshed against configured trackers on demand with `servr travelr issues`, and exported as read-only JSON drafts with `servr travelr drafts`. With `remote` configured, `job` writes into `travelr/outbox/` and pushes over SSH with `servr --here travelr put -`, and `drafts` reads from the remote host over SSH with `servr --here travelr drafts`; `--here` ignores `remote` for one call. Runner, tracker, and issue-job settings live under `travelr` in `~/.config/tenant-servr/config.json`, with the read-only tracker token in `~/.config/tenant-servr/tracker-token` (mode `0600` or `0400`). Travelr posts nothing to the tracker. See `docs/travelr-records.md`.
-
-## The Configuratr page
-
-`GET /configuratr` shows the tenant-pi kit of the host that runs this server, read-only. The band names the host and the time of the inventory reading. The page shows only the harnesses of this edition of the kit (`server/edition.py`): the core edition has only Pi, so the page has one harness column and writes nothing for another harness, also when its files exist. The page has five parts in this order:
-
-1. Modules: one block for each group of `config/catalog.json`, each item with its live state from `scripts/kit_inventory.py --kit <kit> --profile <profile> --json`. The inventory takes some seconds. The server keeps its result for 60 seconds, so a reload in that time shows the same reading.
-2. Settings: one block for each harness settings file: the Pi profile (`<profile>/settings.json`). Only the keys of a fixed list show. Pi: `defaultProvider`, `defaultModel`, `defaultThinkingLevel`, `enabledModels`, `modelThinkingLevels`, `packages`, `extensions`, `skills`, `defaultTools`, `theme`.
-   A missing file or a file that is not a JSON object shows as such.
-3. Skills: each `SKILL.md` of the kit with its description and a mark for each harness. A mark says that a skill place of the harness holds this skill folder of the kit: an entry that is a link to the folder, or the copy of a Walkr skill that the Walkr setup wrote and recorded in `.walkr-setup.json`. The page follows only the link of the entry itself, not the links inside it. The places of Pi: `<profile>/skills`, `~/.agents/skills`, the `skills` list and the local package entries of the profile settings, with the filters of each entry.
-   Another skill with the same folder name gives no mark.
-4. Models: the default model and thinking level of each harness, then the role table of the Herdr skill (`~/.config/herdr-skill/models.json`, under `XDG_CONFIG_HOME` when it is set) with the reviewer slots 1 to 4.
-5. Explanations: one anchored section for each item of the catalog, with the catalog text and the matching section of `docs/guides/modules.md`.
-   The page script draws that Markdown with `/static/chat-markdown.js`: raw HTML stays text, and only `http`, `https`, `mailto` and in-page links stay links. Each item of the parts 1 to 4 links to its explanation.
-
-The page never shows the keys `env`, `hooks` and `permissions`, nor a key whose name holds `key`, `token`, `secret`, `password`, `auth` or `header`, also inside the value of a listed key. The user and password part of an address in a value shows as `***@`.
-
-### Edits on the local address
-
-On the local address, the page has an edit control for each listed key, except `packages`, `extensions`, `skills` and `enabledPlugins`: these load code at the next start of a harness, so they stay read-only. The Herdr role table has two forms: one cell `roles.<role>.<harness>` (model and thinking level) for the roles `coordinator`, `researcher`, `scout`, `worker` and `reviewer` and each harness of this edition, and one reviewer slot `roles.reviewer.slots."1"` to `"4"` (harness, model and thinking level).
-On the public address the page has no edit control.
-
-1. `Review` sends the change to `POST /api/configuratr/preview`. The answer holds the old and the new value of the changed entry only, never a line of another key, and a version of the file path and its bytes.
-2. `Save` sends the same change with that version to `POST /api/configuratr/save`. The server finds the file and reads it again. When the file is another one (for example, the `pi` launcher now selects another profile) or its bytes changed after the preview, it answers 409 and writes nothing, also no backup.
-3. The server writes a backup copy `<name>.bak-<UTC time>` (mode 0600) beside the file, then a temporary file in the same folder, and renames it over the file. The file keeps its mode. Only the one entry changes; each other entry stays byte for byte. While it writes the Pi settings, the server holds the lock folder `settings.json.lock` of Pi.
-
-The server refuses a key outside the editable set, an unknown file, a value of the wrong type, an unknown thinking level (`off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`) and a text with a control character (400).
-Each item of `defaultTools` must be a tool name of Pi (`read`, `bash`, `powershell`, `edit`, `write`, `grep`, `find`, `ls`, `codemode`, `tool_search`), also as `+name` or `-name`, or an item that the file holds now: Pi drops an unknown name with no error. It also refuses a missing file, a link, a file that is not a JSON object, and a file whose text it cannot write back unchanged, for example another indent (409). The page creates no file. A harness reads its settings at start, so a new session gets the change.
-
-To undo a change, copy the backup over the file.
-
-### Skills that stay off after an install
-
-On the local address, each harness cell of the skills table has a box.
-For Pi, Save writes `+` and `-` entries of the `skills` list of the profile settings, and an install keeps them.
-
-The kit is the clone of this server. The profile is the one that the `pi` launcher of the kit in `~/.local/bin` selects, else `PI_CODING_AGENT_DIR` of the server, else `~/.pi/profiles/tenant-pi`. The optional object `configuratr` of the configuration file sets other ones: `{"configuratr": {"kit": "<absolute path>", "profile": "<absolute path>"}}`. A value that is not an absolute path is not used, and the page says so.
-
-### The other host and the snapshot
-
-The page shows the kit of its own host only. Each Servr reads and writes only its own files, and a public request never reaches another host. The band can name other hosts, with two optional keys of the object `configuratr`:
-
-| Key | Value | Effect |
-|---|---|---|
-| `hosts` | A list of up to 4 objects. Each has `name` (1 to 40 characters) and one of `url` or `snapshot`. | `url`: an absolute `https:` or `http:` address of the Configuratr page of another Servr; the band links to it. `snapshot`: the slug of the snapshot artifact of that host in the store of this Servr; the band links to `/v/<slug>` and shows the time of the snapshot. |
-| `snapshot` | The slug of one artifact of the store of this host. | Each new snapshot of this page replaces that artifact (`artifactr upload --replace`), so its link stays. |
-
-A bad value (another scheme, a relative address, a slug that does not match the slug rule, a missing name) is not used, and the page says why; the server still starts. With neither key, the page is as before.
-
-A snapshot is the read-only page (no edit control, no script) as one HTML file. The file holds the style sheets of the page inline, because the viewer of an artifact has an opaque origin and loads no `/static/` file. Two `<meta>` lines at its head hold the host name and the UTC time of the snapshot. `artifactr upload --replace` keeps the created time of an artifact, so the band reads the time from that `<meta>` line, in the store of its own host. A `GET` of the page runs no command and makes no network call.
-
-On the local address, the page has the button `Save snapshot`, with the time of the last snapshot of this host. A snapshot comes from that button and after each Save of an edit form or of the skills table, when `snapshot` is set. Edit a file by hand, then press the button. The button runs the program `artifactr upload` of this package as an argument list with no shell and a limit of 120 seconds. With the key `remote` of the configuration file, that upload goes to the store of the remote host over SSH, as each `artifactr upload` does; the secret scan runs first, as for each upload. With no `snapshot` key, the button makes a new artifact, and its answer shows the new slug and the configuration line to add; a Save then makes no snapshot. A failed or timed-out upload does not undo a Save: the answer of the Save says that the snapshot failed, and why. The server writes one log line for each upload, with no content of the file, and keeps the result of the last upload in `~/.local/state/tenant-servr/configuratr-snapshot.json` (under `XDG_STATE_HOME` when it is set).
-
-Two hosts, A and B, each with a Servr and a kit. The store of host A is on host B (`artifactr setup --remote <host B>`), so the snapshot of host A is an artifact of the store of host B.
-
-1. On host A, open the local Configuratr page and press `Save snapshot`. The answer names the new slug.
-2. On host A, add the slug and the link to host B to the configuration file `~/.config/tenant-servr/config.json`. A Save on the page then replaces that artifact:
-
-   ```json
-   {"configuratr": {"snapshot": "<slug>", "hosts": [{"name": "<host B>", "url": "https://<servr of host B>/configuratr"}]}}
-   ```
-
-3. On host B, add the same slug as the other host:
-
-   ```json
-   {"configuratr": {"hosts": [{"name": "<host A>", "snapshot": "<slug>"}]}}
-   ```
-
-4. Load the page on host B. The band links to the snapshot of host A and shows its time.
-
-The server reads the configuration file for each request, so no restart is needed. To roll back, remove the keys `hosts` and `snapshot`. The artifact stays in the store until you archive and delete it with `artifactr`. The retention of the store counts from the last replace, so a host that makes no new snapshot for that time loses it.
-
-## The event channel
-
-`GET /events/v2` is one live channel for a desktop app, for example the Herdr app: an event stream over plain HTTP. A client gets the present state first (the counts and the Compare sessions that wait for a pick), then one message for each change: an artifact was added, changed, archived, restored or removed; a Compare session waits for a pick; a result was submitted; the agent received a result; a module started or stopped. A client that comes back with the ID of its last message gets the events that it missed, or the state again. [The contract](docs/events.md) has each message, the order rules, the limits and the version rule.
-
-- Sign-in: the client sends `Authorization: Bearer <token>`. The server writes a new token at each start to `~/.local/state/tenant-servr/events-token`, mode 0600. The token is in no status answer, no address and no log line. The server compares it in constant time.
-- A request with an `Origin` or a `Sec-Fetch-Site` header gets 403 before the token check, so no page in a browser opens the channel. The channel is on the port of the server, which listens on `127.0.0.1` only.
-- Limits: 8 clients, 16 KiB for one message, 256 waiting messages for one client. A client that does not read is closed.
-- The server reads its own store and the Compare session records of `~/.local/.walkr/compare` every 2 seconds while a client is connected. It sends the Walkr server no request and reads no agent token. An event can arrive up to 2 seconds late.
-- `servr events` is a test client: it prints each message as one line. `--count N` ends after N messages.
-
-## The Walkr pass
-
-The server passes the requests of the Walkr Compare page to the live Walkr server, so the page works on the port of this server and through a port forward. Compare and Feedback share that page.
-
-- The pass sends a request only when its method and its path are in one exact list (`PASSED` in `server/walkr_front.py`).
-- `GET`: the page, its Compare and Feedback frames, its scripts and styles, `/theme.css` and `/theme.js`. These include `a2ui.js`, `a2ui.css`, `feedback.js` and `feedback.css`.
-- `GET`: the build files of the optional Walkr app page below `/_walkr/compare/_app/`. Each path segment starts with a letter, a digit, `_` or `-`. The name ends with a file type of the build. The live server answers only the names of its current build.
-- `GET`: the session rows and the view of one Compare or Feedback session. `GET /_walkr/compare/api/archive` lists archived Compare and Feedback sessions.
-- `POST`: `seen` and `submit` for Compare, and `seen`, `expand` and `respond` for Feedback. Both modes also support `POST api/sessions/<id>/archive`, `restore` and `delete` under `/_walkr/compare/` for Compare and `/_walkr/feedback/` for Feedback. `delete` works only on an archived session.
-- Each other Walkr request stays here. On loopback after the login, an unlisted `POST` gets 405 and an unlisted `GET` gets 404. On the public origin, each unlisted request gets 404. A `HEAD` gets the answer of this server. A path with a query is never passed.
-- The pass sends the method, the path, the `Host` header, the `Origin` header, the content type, the page token header, `If-None-Match`, `Accept-Encoding` and the body unchanged; a body can have up to 8 MiB. It gives back the status, the content type, the policy headers, the encoding headers and the body. An answer that the live server encoded (the stored Brotli or gzip copy of a build file of the app page) goes back as it is; this server compresses only an answer with no `Content-Encoding`. The page token and the checks of the live Walkr server decide each request.
-- A request with an `Origin` header that is not an HTTP origin with a loopback name (`127.0.0.1`, `localhost` or `[::1]`, any port) gets 403. A public request may send only the public origin.
-- The pass parses the Walkr record, keeps only its port and its PID, and never sends its agent token. With no live Walkr server, a passed path gets 503 with a JSON reason that names `servr walkr-url`. One deadline of 10 seconds covers the check that the live Walkr server answers and the exchange with it. It does not cover the upload of the body from the client.
-- The path of the page holds a secret of the run. `server.log` holds each such secret as `<secret>`.
-
-`servr walkr-url [SESSION-ID]` prints one line: the private address of the Compare page on the origin of this server, `http://127.0.0.1:<port>/_walkr/compare/g/<secret>`, with `#<SESSION-ID>` when you give one. It runs `walkr-compare --here open`, which starts the live Walkr server when none runs. `--here` keeps that command on this computer also with the key `remote`, because the page shows the live Walkr server of this computer. The command stops `walkr-compare open` after 20 seconds. The live Walkr server ends after its own idle time: 45 minutes with no use. It does not start this server. The command turns the Sheprd link of Walkr off for its own call, so Sheprd never gets the address on the Walkr port. The address is not in `status`, `--json status`, `/healthz`, the `start` lines or `server.log`. The page `/walkr` gives the same address in a redirect (see [the page /walkr](#the-page-walkr)).
-
-| Exit | Meaning |
-|---|---|
-| 0 | Done: the address is on standard output. |
-| 2 | The session is unknown, or the ID is not valid. |
-| 3 | No server answer: the live Walkr server did not start in time, or this server does not run (run `servr start`). Also: this server runs from before the update and has no Walkr pass (run `servr off`, then `servr start`). |
-| 4 | Walkr or Node is absent. |
-
-The secret of the address is valid for one run of the live Walkr server. That server ends after 45 minutes with no use. A plain browser tab then needs a new address: open `/walkr` again, or run `servr walkr-url` again.
-
-### The page /walkr
-
-The link `Walkr` of the root page opens `/walkr`. With Walkr installed, the server runs `walkr-compare --here open` as `servr walkr-url` does: the same environment and the same time limit of 20 seconds. That command starts the live Walkr server when none runs. It also replaces a live Walkr server of an older protocol: it stops that server when its `/health` answer names the PID of the record. The answer is `303 See Other` with the path of the Compare page in `Location`, so the browser stays on the port of this server, also through a port forward. `HEAD` gets the same answer with no body.
-
-The secret of the address is a capability: its holder can read the sessions and submit picks. The holder can also archive a session and restore or permanently delete an archived session. The live Walkr server makes the secret at its start; the secret is not in the Walkr record. `/walkr` gives the address only to a request that passes these checks, in this order. A refused request runs nothing.
-
-1. The headers (403):
-   - `Sec-Fetch-Site` is absent, or one header with the value `none`, `same-origin` or `same-site`. Case and spaces at the ends do not count. The server refuses `cross-site`, an empty, combined or unknown value, and two such headers.
-   - An `Origin` or a `Referer` header comes at most once and names an HTTP origin with a loopback name and any port. The pages of this server send no `Referer`.
-   - Servo, the web view of Sheprd, sends `same-origin` for a click on the link of the root page. It sends `cross-site` for an address that you type or that Sheprd opens, so such a request gets the text page. That page has the link `Open the Walkr page`, and a click there passes. The page cannot be framed, so a foreign page cannot make that click. These Servo facts come from its source at the Sheprd pin, not from a capture of its requests.
-2. At most 4 requests run the user check of step 3 at one time. One more request gets 503 at once; it waits for nothing.
-3. The user (403). On Linux, the TCP tables `/proc/net/tcp` and `/proc/net/tcp6` name the user of each socket. The address goes only to a client socket of the user of the server. The server refuses another user, a socket with no line, a table that cannot be read, and a read that stops at a limit before the line: 100000 lines or 1 second. A line found before a limit counts. The kernel adds the line of a client socket before the server accepts the connection, so the server does not try again. No line can also mean a read that stopped at a limit, a closed client or a client in another network namespace. On macOS, the Python standard library cannot tell the user of a TCP peer, so this check adds no user restriction. Local requests still need an admin session or the CLI token.
-4. One request at a time goes past this point. Only a request that passed step 3 waits here. On Linux, step 3 refuses a request of another user, so such a request never makes a request of yours wait. On macOS, step 3 does not check the socket owner. A request that waits more than 20 seconds gets 503.
-5. The Walkr record (503). `walkr-compare open` takes the record `~/.human-review/server.json` of its own protocol as live when any program answers on its port, and then sends the agent token of the record to that port. The record stays after the live Walkr server ends, and another program can get that port later. The rule of this check: `walkr-compare open` runs only when the evidence is complete and unambiguous. Any doubt is a refusal with one fixed text page. That page names `servr walkr-url`, which runs `walkr-compare open` in a shell with no such check, and tells you to remove the old record first when no Walkr server of yours runs.
-   - On Linux, the server reads the listening sockets of that port in the TCP tables: both tables, each address. Each one must be an open file of the recorded process (`/proc/<pid>/fd`). Linux prints the listening sockets of a table before its other sockets, so the read ends at the first other socket, and many connections on a busy host do not count against the limit of 100000 lines. A read that stops at a limit, or a table that cannot be read, gives no answer and refuses; the server never uses a part of the read. This look is a snapshot: it does not prove which process serves a later request.
-   - On Linux, a listener of another process on that port refuses, also one that cannot get the connection to `127.0.0.1`: for example an IPv6-only listener on `::`, a listener on `::1` or `127.0.0.2`, or one bound to another network interface. The reason: the TCP tables show neither the IPv6-only flag nor the bound interface, so the server cannot tell such a listener from one that gets the connection, and a wrong pass can send the agent token to that process. This is a known limit: such an unrelated listener on the same port number makes `/walkr` refuse a healthy Walkr server.
-   - On macOS, `/health` on that port must name the PID of the record and a protocol that fits the record. For a record of the protocol of this server, `walkr-compare open` sends the token, so `/health` must name that protocol. For a record of an older protocol, `walkr-compare open` replaces that server itself and sends it no token, so `/health` must name the protocol of the record. Each other answer refuses. `/health` is a claim of the listener, not a proof.
-   - When no program listens there, `walkr-compare open` starts a new server, so the server runs it. A record that the server cannot parse counts as no record: not valid JSON, larger than 64 KiB, or a port or a PID that is not a positive whole number. The check and the run are two steps: a program that takes the port between them is not seen.
-
-With Walkr absent, the text page says so (status 200). When `walkr-compare open` gives no address, the text page gives a fixed reason and the exit code of `walkr-compare` (status 503), and `server.log` gets the same reason. No output of `walkr-compare` goes to the page or to the log; `servr walkr-url` shows its error output, with each secret as `<secret>`. The log line of the redirect holds the path `/walkr` only, and the line of the next request holds the secret as `<secret>`.
-
-The pass of the Walkr page works only when servr and the live Walkr server have the same protocol; until then each forwarded request answers 503 `WALKR_CLOSED`. After an update that changes the protocol, update both packages, run `servr off` and `servr start`, and open `/walkr` again: it runs `walkr-compare --here open` with the new CLI, which replaces the live Walkr server. The steps of protocol 14 are in `packages/walkr/CHANGELOG.md`.
-
-### A public origin for the server
-
-Warning: Do not set `publicOrigin` or `walkrPublicOrigin` on a Mac that you share with untrusted users.
-
-On macOS, servr cannot verify which user owns a TCP client socket. A program of another local user can request the public Walkr page without going through the proxy. It can read sessions, submit answers and delete archived sessions. Other protected pages still need the servr login. The Authentik header alone never signs you in on macOS.
-
-With no public origin, the local Walkr page still needs a servr session or the local CLI token. The Memory pass and the Artifactr and Configuratr writes also keep their login checks, but lack the extra Linux socket check.
-
-A reverse proxy on another computer can show the whole server on your private network, for example at `https://servr.example.org`: each section with the same band as on `127.0.0.1`. The proxy has the entry guard: a private-network rule and a login. Behind it, each page but `GET /walkr` and the Walkr pass list needs [the login](#the-login) of this server, as on loopback.
-
-`servr setup --public-origin https://servr.example.org` writes the key `publicOrigin`, and `servr setup --no-public-origin` removes it. Both also remove the old key `walkrPublicOrigin`. The old options `--walkr-public-origin` and `--no-walkr-public-origin` are aliases: they write or remove `publicOrigin` in the same way.
-
-Only the key `publicOrigin` opens the whole server. A file with only the old key `walkrPublicOrigin` keeps its old scope: a public request reaches only `GET /walkr` and the pass list of the Walkr page, with no login of this server, and each other route answers 404. The Compare page there has no band. `server.log` names the scope at the start. A `publicOrigin` value that is not valid never falls back to the old key. The value is exactly `https://NAME` or `https://NAME:PORT`: a DNS name, no IP address, no loopback name, no path, no query, no user part, and a port from 1 to 65535 that is not 443 (write no port for 443). Setup refuses each other value and writes nothing. This server and the live Walkr server read the key only at startup. After a change, run `servr off` and `servr start`. When `servr off` prints that it did not stop Walkr, that server keeps the old origin. Run the `kill` command that it prints, or wait for Walkr to stop after 45 minutes of inactivity. When it prints a `ps` command, the process is not proven to be a Walkr server: that command shows what the process is. Do not stop another program. A value in the file that does not fit the rule gives one line in `server.log`, and the server then behaves as with no key. Without the key, each check is as before.
-
-A request is public when its TCP peer is loopback and its one `Host` header is the host of the key: the name, with the port only when the key names one. A browser sends no port for 443. Two `Host` headers, or a `Host` that is neither loopback nor the public host, get 403 as before. A public request never counts as a local client: the local CLI token is not valid for it (401). It reaches only these routes; each other route answers 404 with no data, also a route that a later version adds:
-
-| Route | Answer for a public request |
+| To do | Page |
 | --- | --- |
-| `/login`, `/logout` | `GET /login` as on loopback. `POST /login` needs exactly the public origin in `Origin`. `GET /logout` shows the button `Log out` and ends no session; `POST /logout` with exactly the public origin in `Origin` ends it. The session cookie has the `Secure` flag and `SameSite=Lax`. With an allowed Authentik login, `GET /login` redirects to its target, and the logout ends only the session cookie (see [the Authentik login on the public origin](#the-authentik-login-on-the-public-origin)). |
-| `/`, `/artifactr`, `/artifactr/archive`, `/browse`, `/v/`, `/a/`, `/d/`, `/api/state`, `/travelr` and its reads below `/api/v1/travelr/`, `/configuratr` and its reads below `/api/v1/configuratr/` | As on loopback, behind the login. The policy of `/a/<slug>` names the public origin in `frame-ancestors`. |
-| The Artifactr archive, restore, delete and seen writes | As on loopback, behind the login. `Origin` must be the public origin. On Linux the user check stays, so the SSH forward must log in as the user of this server. |
-| `/memory/` and the reads of the Memory pass | As on loopback, behind the login. An `Origin` must be the public origin. The child gets the loopback address of this server in `Host` and no `Origin`. The review write `POST /memory/api/sources/<id>/review` answers 404. |
-| `/static/` | As on loopback, outside the login. |
-| `GET /walkr` | Outside the login of this server, as on the old Walkr host: the login of the proxy guards it. The 303 redirect to the page, after the checks of [the page /walkr](#the-page-walkr). `Origin` and `Referer` must name the public origin. The user check stays. |
-| Walkr pass list (`PASSED`): the `GET` requests for the page, frames, scripts, styles, optional app build files under `/_walkr/compare/_app/`, `/theme.css`, `/theme.js`, session rows and views. `GET /_walkr/compare/api/archive` lists archived sessions of both modes. | Outside the login of this server: the page path holds the page secret. The pass sends `Host` and `Origin` unchanged. A `GET` needs no `Origin` header. If present, it must occur once and equal the public origin. |
-| Compare `POST`: `seen`, `submit`, `archive`, `restore`, `delete`. Feedback `POST`: `seen`, `expand`, `respond`, `archive`, `restore`, `delete`. | Outside the login of this server. The pass requires exactly one `Origin` header equal to the public origin (scheme, lower-case host, port). No `Origin`, two, `null` or another origin: 403, and the live Walkr server gets nothing. The live Walkr server checks the page token. |
-| `/healthz`, `/api/login`, the event channel `/events/v2` | 404 with the page "This address names no page of this server". `/healthz` holds the facts of the process for the CLI, `/api/login` the verifier generation for the CLI, and the event channel serves the desktop app on this computer. |
+| <a id="retention"></a><a id="the-migration"></a><a id="the-secret-scan"></a>Store, replace, archive, restore, and delete pages | [Store and manage pages](docs/pages.md) |
+| Choose the store of the login key, or make a new key | [Log in and change the login key](docs/login.md) |
+| Start servr at each boot | [Run servr as a user service](docs/user-service.md) |
+| Keep the pages on another computer | [Store pages on another computer over SSH](docs/remote-store.md) |
+| Give servr one address on your private network | [Show servr through a reverse proxy](docs/proxy.md) |
+| <a id="the-app-front-end"></a>Switch a section to its app form | [Turn on the app pages](docs/app-pages.md) |
+| Link the kits of two computers | [Show the kit of another computer](docs/configuratr-snapshot.md) |
 
-The band of each page on the public origin has the same links and `Log out` as on loopback: each section is reachable there.
-
-A link of `walkr-compare create`, `<public origin>/walkr#<session-id>`, needs no session of this server: `/walkr` redirects to the page, the browser keeps the fragment, and the page selects the session. The links of the band on the Compare page need the login.
-
-The supported path of such a link is the address bar: paste or type it, or open it from a page of this origin. A click on the link in a page of another site gets 403 from the check of [the page /walkr](#the-page-walkr): the browser sends `Sec-Fetch-Site: cross-site`, or a `Referer` of the other site. This check stays: it keeps the page secret from a page of another site. After a 403, open the link again in the address bar.
-
-The page secret in the address of the Compare page is valid for one run of the live Walkr server. An old address `/_walkr/compare/g/<secret>` fails after a restart of the live Walkr server; open `/walkr` again.
-
-The live Walkr server checks the public host too: see "A public origin behind a reverse proxy" in `packages/walkr/docs/compare.md`.
-
-The proxy contract:
-
-- The proxy sends the `Host` header of the browser unchanged. A proxy that rewrites `Host` to a loopback name makes each client of the proxy a local client: it can reach the local routes such as `/healthz` and `/events/v2`, and it gets the rules of loopback. That is forbidden, and this server cannot detect it.
-- The proxy sends the `Origin` header of the browser unchanged and adds no `Origin` of its own.
-- The private-network rule and the login stay in front of the pass to the forward. The proxy removes `Authorization`, the cookies of its login and the headers of its login (for example `X-Authentik-*`) that the client sent. It sends no header of its login to this server, but for the one `X-Authentik-Username` header of [the Authentik login on the public origin](#the-authentik-login-on-the-public-origin). It keeps the current HTTPS session cookie of this server: without it, the login of this server cannot hold a session. The safe form keeps only that cookie and removes each other one. This server reads no other cookie and sends no `Cookie` header to a child.
-- The proxy sends the request through an SSH forward to the loopback port of this server, so the peer is loopback. The forward logs in as the user of this server: on Linux the user check of `/walkr`, of the writes and of the Authentik login reads the socket of `sshd` in the TCP tables, which belongs to that login.
-- The SSH forward listens on `127.0.0.1` of the proxy computer only, or on a Unix socket with mode 0600. No other user, container or service of the proxy computer may reach it, because each connection to it counts as a request that passed the gate.
-- Add no access log to the proxy site: the page path holds the page secret. The secret changes at each start of the live Walkr server.
-- The proxy keeps the policy headers and the `Set-Cookie` header of the answers unchanged, with no rewrite of `Content-Security-Policy` or `Referrer-Policy`. It adds no `frame-ancestors` that opens a page to another origin. The login page sends `Referrer-Policy: same-origin`; a proxy that replaces it with `no-referrer` makes the browser send `Origin: null` with the login form, and the login then gets 403. In Caddy, `?Referrer-Policy no-referrer` sets the header only on an answer that has none.
-- After each change of the key: `servr off`, `servr start`, and a restart of the live Walkr server. A server that holds an older key refuses the public requests.
-
-Warning: A proxy that filters cookies by the old name blocks HTTPS sessions after rotation.
-
-At the first successful rotation, replace `tenant_servr_6790` with `__Host-tenant_servr_6790` in both cookie rules below. Use your server port in both rules. Apply the same change to the Authentik example.
-
-A generic Caddy site, with the SSH forward on port 6791 of the proxy computer. The cookie rules keep only one whole session cookie of this server (here for port 6790) and remove each other cookie, also the cookies of the login of the proxy:
-
-- `@cookie_refused` and `request_header` remove the whole `Cookie` header when it is not valid or is ambiguous. Valid is the form of RFC 6265: parts `name=value` separated by `;`, with spaces and tabs around each part, a name of token characters, and a value of cookie characters, optionally in double quotes. So a part with no `=`, a value with a space, a `,` or a `;` inside quotes is not valid. More than one `Cookie` field is not valid either: Caddy joins the fields with `,` in the placeholder. Ambiguous is two values of the session cookie, with spaces or tabs before the name, as this server reads them. Over HTTP/2, Caddy joins the cookie fields of a browser into one field with `; ` first, so they stay.
-- `header_up Cookie` keeps the session cookie only when its whole value is letters, digits, `_` and `-`; else no cookie goes on.
-- A browser cookie of the same site that is not valid in this form makes the proxy drop each cookie, so the login of this server cannot hold a session. The login then fails closed.
-- This server also refuses a public request with two values of the session cookie name, so it does not depend on the proxy alone.
-
-```caddyfile
-servr.example.org {
-    @outside not remote_ip private_ranges
-    @cookie_refused expression `!{http.request.header.Cookie}.matches("^[ \\t]*[\\x21\\x23-\\x27\\x2A\\x2B\\x2D\\x2E0-9A-Z\\x5E-\\x7A\\x7C\\x7E]+=(?:[\\x21\\x23-\\x2B\\x2D-\\x3A\\x3C-\\x5B\\x5D-\\x7E]*|\"[\\x21\\x23-\\x2B\\x2D-\\x3A\\x3C-\\x5B\\x5D-\\x7E]*\")(?:[ \\t]*;[ \\t]*[\\x21\\x23-\\x27\\x2A\\x2B\\x2D\\x2E0-9A-Z\\x5E-\\x7A\\x7C\\x7E]+=(?:[\\x21\\x23-\\x2B\\x2D-\\x3A\\x3C-\\x5B\\x5D-\\x7E]*|\"[\\x21\\x23-\\x2B\\x2D-\\x3A\\x3C-\\x5B\\x5D-\\x7E]*\"))*[ \\t]*$") || {http.request.header.Cookie}.matches("(?:^|;)[ \\t]*tenant_servr_6790=.*;[ \\t]*tenant_servr_6790=")`
-    # route keeps this order.
-    route {
-        respond @outside "Private network access only" 403
-        # The login of your proxy goes here, for example a forward_auth block. It needs its own cookie, so the
-        # cookie rules come after it.
-        request_header @cookie_refused -Cookie
-        reverse_proxy 127.0.0.1:6791 {
-            header_up -Authorization
-            header_up Cookie "^(?:.*?(?:^|;)[ \t]*(tenant_servr_6790=[A-Za-z0-9_-]+)[ \t]*(?:;.*)?|.*)$" "$1"
-        }
-    }
-}
-```
-
-There is no `header_up Host` line: Caddy then sends the `Host` of the browser.
-
-### The Authentik login on the public origin
-
-When the proxy has an Authentik login (`forward_auth`), that login can count as the login of this server, so the owner signs in one time. You write the key by hand, and `servr setup` keeps it:
-
-```json
-{"publicAuthentikUsers": ["<your Authentik user name>"]}
-```
-
-- `publicAuthentikUsers` is a list of 0 to 16 user names, each 1 to 150 visible ASCII characters. A user name with other characters cannot be in the list. An empty list lets no name pass.
-- The key needs the key `publicOrigin`. With only the old key `walkrPublicOrigin`, the header gives nothing. At the start, `server.log` gets one line: `Authentik login:` with the count of names, or `Authentik login off:` with the reason when the value does not fit or `publicOrigin` is missing. The server reads the key again at each request with the header, so a removed name ends its access with no restart.
-- A public request (a loopback TCP peer and one `Host` header equal to the public host) passes the login with no session cookie when all of these are true: exactly one `X-Authentik-Username` header; its value is equal to a name of the list, case included; and the TCP tables of Linux name the user of this server for the client socket of the connection, in the state `ESTABLISHED`. The SSH forward of the proxy logs in as the user of this server, so its `sshd` opens that socket. The server reads the tables one time for each connection.
-- Each other request needs the session cookie of the key login, as before: no header, two such headers, a name that is not in the list, a loopback `Host`, a client socket of another user, and no answer from the tables (not Linux, no line, a table that cannot be read, or a client that closed its socket).
-- The logout on the public origin ends only the session cookie of this server. While Authentik still holds a session, the next page opens with no key, because the proxy sends the header again; the logout page says so. To end both, sign out of Authentik, for example at the sign-out address of its outpost, `/outpost.goauthentik.io/sign_out` on the public origin.
-
-Accepted risk R2: a process of your own user can connect to the TCP port, send the public host and the header itself, and get the pages with no login. That is the same reach as the key file or a shell of that user. A process of another user of this computer gets the key login, because the TCP tables name its user for its socket. On macOS and the other platforms, which have no such table in the standard library, the header never passes.
-
-The proxy side, for Caddy, as a change of the route of the site above:
-
-- `request_header -X-Authentik-*` before `forward_auth` removes each such header of the client.
-- `copy_headers X-Authentik-Username` in the `forward_auth` block copies the user name of the answer of Authentik into the request. No other `X-Authentik-*` header goes on, and the `reverse_proxy` block has no `header_up -X-Authentik-*` line, which would remove the name too.
-- The SSH forward stays as above: it ends on the loopback port of this server and logs in as the user of this server. A key of the forward with `permitopen="127.0.0.1:<port>"` needs no change.
-
-```caddyfile
-    route {
-        respond @outside "Private network access only" 403
-        request_header -X-Authentik-*
-        forward_auth authentik-server:9000 {
-            uri /outpost.goauthentik.io/auth/caddy
-            copy_headers X-Authentik-Username
-        }
-        request_header @cookie_refused -Cookie
-        reverse_proxy 127.0.0.1:6791 {
-            header_up -Authorization
-            header_up Cookie "^(?:.*?(?:^|;)[ \t]*(tenant_servr_6790=[A-Za-z0-9_-]+)[ \t]*(?:;.*)?|.*)$" "$1"
-        }
-    }
-```
-
-## Sheprd
-
-The kit no longer tests Sheprd, but `artifactr open` still calls it. No setting turns this call on or off.
-
-For an old setup, `sheprd config set artifacts.url http://127.0.0.1:6790/` puts an Artifacts button in the activity bar of Sheprd (the key and the label are names of Sheprd). Give the port of your setup; through a port forward, the local port can differ from 6790.
-
-`artifactr open` prints a URL. For a store on this computer, when `HERDR_ENV=1` and a Sheprd command is found, it also runs `sheprd browser open <url>`. It looks for the Sheprd command in this order: `sheprd` on `PATH`, `~/.local/bin/sheprd`, and the old path `~/.local/state/herdr/gpui/bin/herdr-gpui` of an old install.
-
-## Exit codes
-
-0 done, 2 refused input, 3 the server did not start or answer, the remote store did not answer, or `travelr run`/`retry`/`issues` hit a busy lock or two consecutive model call failures, 4 Walkr or Node is absent (`walkr-url`) or `travelr put` refused invalid job content, 5 the scan stopped the upload, 6 no password system can take the admin key, or the store did not take it (`start`, `login rotate`; see [The login](#the-login)). The exit codes of `walkr-url` are in [The Walkr pass](#the-walkr-pass).
+| To look up | Page |
+| --- | --- |
+| <a id="the-server"></a><a id="exit-codes"></a><a id="sheprd"></a>A command, its output, or an exit code | [The commands](docs/commands.md) |
+| <a id="configuration"></a>A key of the configuration file | [The settings](docs/settings.md) |
+| <a id="the-sections-of-the-web-app"></a><a id="the-memory-section"></a><a id="the-look"></a>The band, the badges, the themes, the page list, and the Memory section | [The sections of the web app](docs/web-app.md) |
+| <a id="the-walkr-pass"></a><a id="the-page-walkr"></a>The Walkr page in servr, and why it refuses you | [The Walkr page](docs/walkr-page.md) |
+| <a id="the-travelr-page"></a>The progress page | [Travelr](docs/travelr.md) and [its records](docs/travelr-records.md) |
+| <a id="the-configuratr-page"></a>The page of the kit | [Configuratr](docs/configuratr.md) |
+| <a id="the-store"></a>The files of the store and the title rule | [The store](docs/store.md) |
+| Where the pictures come from | [Pictures of the pages](docs/pictures.md) |
+| <a id="the-login"></a>The password systems, the session, and what needs a login | [The login reference](docs/login-reference.md) |
+| The routes, the write rules, and the caching | [The routes](docs/routes.md) |
+| The routes and checks of the public origin | [The public origin reference](docs/proxy-reference.md) |
+| <a id="the-event-channel"></a>The messages for a desktop app | [The event channel](docs/events.md) |
+| The files, the reload rules, and the tests, for a developer | [Maintain servr](docs/development.md) and [performance](docs/performance.md) |
+| What servr reads, sends, and writes | [The privacy guide](../../docs/guides/privacy-services.md#servr) |

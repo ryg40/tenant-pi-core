@@ -146,32 +146,52 @@ ALLOW_REL, ALLOW_LINES_REL = "scripts/host-values.allow", "scripts/host-values.a
 
 
 def _list_lines(path):
-    """The entries of one list file: stripped lines, without comments and empty lines."""
+    """The entries of one list file: stripped lines, without comments and empty lines.
+
+    Only a regular file, a line feed as the end of a line and ASCII blanks count, as in scripts/scan.sh.
+    """
     try:
-        text = Path(path).read_text(encoding="utf-8")
+        text = Path(path).read_bytes().decode("utf-8") if Path(path).is_file() else ""
     except (OSError, UnicodeError):
         return []
-    return [line.strip() for line in text.splitlines() if line.strip() and not line.strip().startswith("#")]
+    lines = (line.strip(" \t\n\r\v\f") for line in text.split("\n"))
+    return [line for line in lines if line and not line.startswith("#")]
 
 
-def local_deny_file(root=ROOT):
-    """The path of the local deny list, as scripts/scan.sh finds it, or None.
+def local_deny_path(root=ROOT):
+    """The path where the local deny list is or must be, as scripts/scan.sh finds it.
 
     `SCAN_LOCAL_DENY` names the file. Else it is `.local/host-values.deny` of the checkout,
-    or of the main checkout for a linked worktree. A clone of the portable mirror has none.
+    or of the main checkout for a linked worktree.
     """
     named = os.environ.get("SCAN_LOCAL_DENY")
     if named:
-        return Path(named) if Path(named).is_file() else None
+        return Path(named)
     own = Path(root) / LOCAL_DENY_REL
     if own.is_file():
         return own
     common = subprocess.run(["git", "rev-parse", "--git-common-dir"], cwd=root, text=True, capture_output=True)
     if common.returncode == 0 and common.stdout.strip():
         git_dir = (Path(root) / common.stdout.strip()).resolve()
-        if git_dir.name == ".git" and (git_dir.parent / LOCAL_DENY_REL).is_file():
+        if git_dir.name == ".git":
             return git_dir.parent / LOCAL_DENY_REL
-    return None
+    return own
+
+
+def local_deny_file(root=ROOT):
+    """The local deny list, or None when the file is missing. A clone of the portable mirror has none."""
+    path = local_deny_path(root)
+    return path if path.is_file() else None
+
+
+def require_local_deny(root=ROOT):
+    """Stop unless the local deny list holds a pattern: without one, no check finds a private name in a release."""
+    path = local_deny_path(root)
+    if not _list_lines(path):
+        raise SystemExit(f"no release without a filled list of private words: {path} is missing, not a "
+                         "regular file, not readable or holds no pattern. Write each private name into it, one on a "
+                         "line: host names, domains, account names, private projects and paths "
+                         "(docs/secret-handling.md, Deny lists)")
 
 
 def deny_rules(root=ROOT):
@@ -488,7 +508,8 @@ def public_report(hashes=False, root=None, files=None, edition="full"):
     else:
         for name, number, rule in findings:
             print(f"{rule}: {name}:{number}")
-    local = "with" if local_deny_file(root) is not None else "without"
+    # A list with no pattern checks nothing, so it counts as no list.
+    local = "with" if _list_lines(local_deny_path(root)) else "without"
     if findings:
         print(f"public reader check failed: {len(findings)} findings in {len({name for name, _, _ in findings})} of "
               f"{len(names)} files, {local} a local deny list", file=sys.stderr if hashes else sys.stdout)

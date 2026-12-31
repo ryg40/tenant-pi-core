@@ -19,6 +19,7 @@ import { EXTENSION_VERSION, loadConfig, loadLocalConfig, buildBridgeProxyConfig,
 import { OVClient } from "./client.js";
 import piHost, { ovSessionIdFor } from "./host.mjs";
 import { RecallManager } from "./recall.js";
+import { cleanOtherDestinations } from "./lib/pending-destination.mjs";
 import { RecallLedger } from "./lib/recall-ledger.mjs";
 import { isBypassed } from "./shared/session-model.mjs";
 import { guardVikingUriToolCall, noticeVikingUriToolResult } from "./lib/uri-guard-adapter.mjs";
@@ -250,6 +251,10 @@ export default async function (pi: ExtensionAPI) {
 
       // Discover tools alongside the session opening; failure leaves the rest working.
       const handshake = bridge ? bridge.connect(DEFAULT_HANDSHAKE_BUDGET_MS) : null;
+
+      // The flow cleans only the queue of this connection, and only after a replay.
+      const cleanupFailed = (error: unknown) => logger.logError("pending", error);
+      await cleanOtherDestinations(config.pendingDir!, cleanupFailed).catch(cleanupFailed);
 
       piSessionId = ctx.sessionManager.getSessionId();
       // Local fork: a session the server cannot create or read fails closed, so

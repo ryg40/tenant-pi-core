@@ -96,8 +96,8 @@ export type AntigravityAbsence = { reason: "no-agy" | "no-sign-in" | "api-key" |
 export type OpenRouterAbsence = { reason: "no-key" | "no-limit" | "zero-limit" | "rejected" | "off" };
 export interface DashboardSnapshot {
   session: SessionSnapshot; git: GitSnapshot; limits?: LimitsSnapshot;
-  /** GitHub Copilot quota, one account ordered after every Codex account. Absent when no local credential reached the endpoint. */
-  copilot?: LimitsSnapshot & { source?: string; plan?: string };
+  /** GitHub Copilot quota, one account ordered after every Codex account. Absent: the meter is off or cannot read its settings, Pi has no Copilot provider, or there is no quota and no line to show. No usable login is an account with an error. No account: only `withheld`, for the report. */
+  copilot?: LimitsSnapshot & { source?: string; plan?: string; withheld?: string[] };
   /** Anthropic subscription quota, one `Claude` account after every Codex account and before Copilot. Absent when no active credential gave a reading. */
   anthropic?: LimitsSnapshot & { source?: string; plan?: string };
   /** Google AI Ultra's monthly allowance, separate from the weekly Antigravity pool. */

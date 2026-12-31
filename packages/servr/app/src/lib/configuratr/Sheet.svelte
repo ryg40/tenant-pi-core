@@ -6,7 +6,8 @@
 	import Control from './Control.svelte';
 	import { cellBusy, isChanged, openDraft } from './drafts.ts';
 	import Explanation from './Explanation.svelte';
-	import { cellsOf, entriesOf, isReadOnly, levelCell, matchesCell, type Cell, type Row } from './matrix.ts';
+	import KnownValue from './KnownValue.svelte';
+	import { cellsOf, entriesOf, isReadOnly, levelCell, matchesCell, notKnown, type Cell, type Row } from './matrix.ts';
 	import SaveBox from './SaveBox.svelte';
 	import type { Editing, ExplanationState, Tab } from './types.ts';
 
@@ -104,9 +105,9 @@
 
 {#snippet control(cell: Cell)}
 	{@const draft = editing.records[cell.id]?.draft ?? openDraft(cell)}
-	{#if draft}
+	{#if draft && cell.access.kind === 'edit'}
 		<Control
-			control={draft.control}
+			control={cell.access.control}
 			value={draft.value}
 			label={cell.name}
 			{harnesses}
@@ -188,6 +189,7 @@
 							<div class="cfm-control">{@render control(cell)}</div>
 						{/if}
 					</div>
+					{#if notKnown(cell)}<p class="cfm-small cfm-warn">{notKnown(cell)}</p>{/if}
 					{#if editing.records[cell.id]?.failure?.kind === 'partial'}<p class="cfm-small cfm-error" role="status">{editing.records[cell.id].failure?.note}</p>{/if}
 					{#if access.kind === 'lock'}
 						{@render locked(cell)}
@@ -221,7 +223,7 @@
 								model = '';
 							}}
 						>
-							<input type="text" maxlength="200" autocomplete="off" spellcheck="false" aria-label="Model name of a new entry" placeholder="provider/modelId" title="Use provider/modelId." bind:value={model} />
+							<KnownValue known={access.control.known} value={model} label="Model name of a new entry" placeholder="provider/modelId" onchange={(next) => (model = next)} />
 							<select aria-label="Thinking level of a new entry" bind:value={level}>
 								<option value="" disabled>level</option>
 								{#each options as option (option)}<option value={option}>{option}</option>{/each}

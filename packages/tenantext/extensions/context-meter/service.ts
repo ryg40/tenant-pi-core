@@ -2,9 +2,19 @@ import { getCurrentSystemPrompt } from "@earendil-works/pi-ai";
 import { convertToLlm, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { createBreaker, fetchNextMove, sessionState, type NextMove } from "./next-move.ts";
 import { loadSettings, defaults } from "../../src/context-meter-settings.ts";
-import { DECISIONS_EVENT, loadSettings as loadTenantextSettings } from "../../src/settings.ts";
+import { DECISIONS_EVENT, HANDOFF_LIMIT_EVENT, loadSettings as loadTenantextSettings } from "../../src/settings.ts";
 import { renderMeter, formatPercent } from "./render.ts";
 import { contextState, emptyEstimates, estimateSources, guidance, providerSystemTokens, snapshot, sources, textTokens, type ContextState } from "./snapshot.ts";
+
+/**
+ * One next-move request for each run. `context-meter` and `ops-footer` each create a service, and Pi loads each extension with
+ * its own modules, so only the event bus of the session connects them. Before its first request, a service sends CLAIM; the
+ * service that asks already sets `taken`. It shares each answer through ANSWER. `session` keeps two sessions on one bus apart.
+ */
+const NEXT_MOVE_CLAIM = "tenantext:context:next-move-claim";
+const NEXT_MOVE_ANSWER = "tenantext:context:next-move-answer";
+interface NextMoveClaim { session: unknown; taken: boolean }
+interface NextMoveShared { session: unknown; move?: NextMove; calls: ReturnType<ReturnType<typeof createBreaker>["state"]> }
 
 export interface ContextMeterService {
   render(width: number): string[];
@@ -24,10 +34,14 @@ export function createContextMeter(pi: ExtensionAPI): ContextMeterService {
   let requestSystem: number | undefined;
   let disposed = false;
   let nextMove: NextMove | undefined;
+  let handoff: number | undefined; // The limit from the goal extension, which alone reads it.
   // Decision-model policy: the /tenantext-decisions gate, one call in flight, and a per-endpoint cooldown after failures.
   let decisions = true;
   let inflight: AbortController | undefined;
   const breaker = createBreaker();
+  let asks = false; // This service sends the requests of the session.
+  let session: unknown;
+  let calls = breaker.state();
   const color = process.env.NO_COLOR === undefined && process.env.TERM !== "dumb";
   const listeners = new Set<() => void>();
   const unsubs: (() => void)[] = [];
@@ -45,6 +59,7 @@ export function createContextMeter(pi: ExtensionAPI): ContextMeterService {
     notify();
   }
   unsubs.push(pi.on("session_start", (_event, ctx) => {
+    session = ctx.sessionManager;
     const loaded = loadSettings();
     settings = loaded.settings;
     settingsWarning = loaded.warning;
@@ -58,15 +73,38 @@ export function createContextMeter(pi: ExtensionAPI): ContextMeterService {
     inflight?.abort(); inflight = undefined; nextMove = undefined;
     notify();
   }));
+  unsubs.push(pi.events.on(NEXT_MOVE_CLAIM, (value: unknown) => {
+    const claim = value as NextMoveClaim;
+    if (asks && claim.session === session) claim.taken = true;
+  }));
+  unsubs.push(pi.events.on(NEXT_MOVE_ANSWER, (value: unknown) => {
+    const answer = value as NextMoveShared;
+    if (answer.session !== session || !decisions) return;
+    nextMove = answer.move;
+    calls = answer.calls;
+    notify();
+  }));
+  unsubs.push(pi.events.on(HANDOFF_LIMIT_EVENT, (value: unknown) => {
+    const limit = typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
+    if (limit === handoff) return;
+    handoff = limit;
+    notify();
+  }));
   const reset = (_event: unknown, ctx: ExtensionContext) => { nextMove = undefined; refresh(ctx, undefined, true); };
   const update = (_event: unknown, ctx: ExtensionContext) => { refresh(ctx); };
   unsubs.push(pi.on("session_tree", reset), pi.on("session_compact", reset),
     pi.on("session_compact_failed", reset), pi.on("model_select", reset),
     pi.on("message_end", update), pi.on("agent_end", update), pi.on("agent_settled", update));
-  // At most one decision call per finished agent run, never a retry. It never blocks rendering; a late or failed answer shows nothing.
+  // At most one decision call per finished agent run and session, never a retry. It never blocks rendering; a late or failed answer shows nothing.
   // A trigger while a call is in flight, or inside a failure cooldown, is dropped, so an offline endpoint sees a bounded number of calls.
   async function advise(ctx: ExtensionContext) {
     if (disposed || !decisions || inflight || !settings.nextMoveUrl || state.percent === undefined) return;
+    if (!asks) {
+      const claim: NextMoveClaim = { session, taken: false };
+      pi.events.emit(NEXT_MOVE_CLAIM, claim);
+      if (claim.taken) return;
+      asks = true;
+    }
     if (!breaker.allow(settings.nextMoveUrl)) return;
     const controller = inflight = new AbortController();
     const answer = await fetchNextMove({
@@ -76,8 +114,8 @@ export function createContextMeter(pi: ExtensionAPI): ContextMeterService {
     if (inflight === controller) inflight = undefined;
     if (disposed || controller.signal.aborted) return;
     if (answer.failed) breaker.failure(); else breaker.success();
-    nextMove = answer.move;
-    notify();
+    const shared: NextMoveShared = { session, move: answer.move, calls: breaker.state() };
+    pi.events.emit(NEXT_MOVE_ANSWER, shared); // Also to this service.
   }
   unsubs.push(pi.on("agent_end", (_event, ctx) => { void advise(ctx); }));
   unsubs.push(pi.on("turn_end", (event, ctx) => { refresh(ctx, event.context.contextMessages); }));
@@ -97,14 +135,14 @@ export function createContextMeter(pi: ExtensionAPI): ContextMeterService {
   const nextMoveStatus = (): string => {
     if (!settings.nextMoveUrl) return "off; nextMoveUrl is empty.";
     if (!decisions) return "off by /tenantext-decisions off.";
-    const { failures, resumeAt } = breaker.state();
+    const { failures, resumeAt } = calls;
     if (failures === 0) return `on; endpoint answered or not yet asked; timeout ${settings.nextMoveTimeoutMs} ms.`;
     return `paused after ${failures} failed call${failures === 1 ? "" : "s"}; next try in ${Math.max(0, Math.ceil((resumeAt - Date.now()) / 1000))} s.`;
   };
 
   const service: ContextMeterService = {
-    render: width => disposed ? [] : renderMeter(state, settings, width, { color, nextMove }),
-    state: () => contextState(state, settings, nextMove),
+    render: width => disposed ? [] : renderMeter(state, settings, width, { color, nextMove, handoff }),
+    state: () => contextState(state, settings, nextMove, handoff),
     report() {
       const next = state.percent === undefined ? undefined :
         [settings.preparePercent, settings.transitionPercent, settings.criticalPercent].find(n => n > state.percent!);
@@ -140,6 +178,7 @@ export function createContextMeter(pi: ExtensionAPI): ContextMeterService {
       listeners.clear();
       requestSystem = undefined;
       nextMove = undefined;
+      handoff = undefined;
       state = snapshot("unknown", undefined, undefined, undefined, emptyEstimates(), settings);
     },
   };

@@ -376,6 +376,23 @@ class PublicReaderTests(unittest.TestCase):
             self.assertEqual(1, publish_check.public_report(root=self.root))
         self.assertIn("tracker-reference: doc.md:1", out.getvalue())
 
+    def test_public_report_does_not_count_a_list_without_a_pattern(self):
+        (self.root / "doc.md").write_text("clean\n", encoding="utf-8")
+        local = self.root / "local.deny"
+
+        def last_line(text):
+            local.unlink(missing_ok=True)
+            if text is not None:
+                local.write_text(text, encoding="utf-8")
+            out = io.StringIO()
+            with unittest.mock.patch.dict(os.environ, {"SCAN_LOCAL_DENY": str(local)}), contextlib.redirect_stdout(out):
+                self.assertEqual(0, publish_check.public_report(root=self.root, files=("doc.md",)))
+            return out.getvalue().splitlines()[-1]
+
+        missing = last_line(None)
+        self.assertEqual(missing, last_line("# no pattern\n"))
+        self.assertNotEqual(missing, last_line(DENY_VALUE + "\n"))
+
     def test_inventory_fallback_does_not_replace_an_empty_git_index(self):
         with unittest.mock.patch.object(publish_check, "tracked_files", return_value=set()):
             self.assertEqual(set(), repository_files(ROOT))

@@ -1,171 +1,107 @@
 # Agent Toolkit for AWS
 
-The Agent Toolkit for AWS (`aws/agent-toolkit-for-aws`, Apache-2.0) gives a coding agent AWS skills and the AWS MCP Server. The kit installs it as six optional rows, all off by default: each row is one choice of `install.sh`. Pi gets the skills and the server `aws-mcp`, which the kit launcher starts unsigned by default.
+The [Agent Toolkit for AWS](https://github.com/aws/agent-toolkit-for-aws) gives your agent AWS skills and the AWS MCP server `aws-mcp`. The kit has six modules for it, the AWS rows. They are off until you name them. This page says how to install, use, and turn off a row, and when AWS gets a request that is signed with your login.
+
+**Your AWS login.** The kit writes no AWS profile, login, or account value. The server `aws-mcp` of the kit sends the questions and calls of the agent to AWS. They are unsigned, which means without your login, until you [name a profile for it](#signing). [An `aws-mcp` server of your own](#use-the-server-aws-mcp-in-pi) can sign without that. AWS commands are another way: when the agent runs one, the AWS CLI uses your login as always.
+
+## Choose the rows
+
+| Row | What your agent gets |
+| --- | --- |
+| `aws-core` | Skills for infrastructure as code, core services, databases, observability, messaging, the AWS SDKs, cost, and Well-Architected reviews. The server `aws-mcp` |
+| `aws-agents` | Skills for AI agents with Amazon Bedrock AgentCore |
+| `aws-data-analytics` | Skills for data lakes, AWS Glue, Athena, Amazon Redshift, OpenSearch, Amazon MSK, Flink, and Amazon MWAA |
+| `aws-agents-for-devsecops` | Skills for AWS DevOps Agent and AWS Security Agent |
+| `aws-startup-advisor` | Skills for a small architecture, a move from another cloud, Amazon Bedrock, and AWS Activate |
+| `aws-emulator` | One skill: install, start, and connect AWS Emulator, and check whether a project works on it |
+
+The first five are the plugins of the toolkit, and the other four of them need `aws-core`: `install.sh` refuses them without it. `aws-emulator` is a single skill that needs no other row. Pi gets only the skills of the plugins, not their MCP servers, hooks, or commands. With `aws-core`, it also gets the server `aws-mcp` of the kit.
 
 ## Install
 
 You need:
 
-- `git` on `PATH`, and network access to GitHub for the first clone. Without `git`, `install.sh` stops before its first write.
-- `uv`: the server `aws-mcp` starts with `uvx`, which downloads the proxy from PyPI at the first start. Without `uvx`, the installer prints one line and goes on. Install uv from [the uv documentation](https://docs.astral.sh/uv/).
-- AWS access for real AWS work: an AWS account, and a profile or other credentials of your own. The kit writes no AWS profile, no credential and no account value. The toolkit and the skill `signing-in-to-aws` describe the setup of AWS access.
+- `git` on `PATH`, and access to GitHub for the first download. Without `git`, `install.sh` stops before it writes.
+- [`uv`](https://docs.astral.sh/uv/) for `aws-core`. The server starts with its command `uvx`, which downloads the proxy from PyPI at the first start. Without `uvx`, the installer prints one line and goes on.
+- For real AWS work, an AWS account, and an AWS profile or other credentials that you set up. The skill `signing-in-to-aws` describes it.
 
-Warning: the skills guide the agent to run AWS commands with your AWS access. Such commands can change resources and cost money.
+Warning: the skills guide the agent to run AWS commands with your AWS access. These commands can change resources and cost money.
 
-`--with all` leaves the AWS rows out. Name them in `--with`, and name `aws-core` with each other plugin row. This example makes a new profile `cloud`, which also becomes the default for `pi`. Do not name a profile `aws`: its launcher would hide the AWS CLI.
+Name each row that you want in `--with`, because `all` leaves the AWS rows out. This example makes the new profile `cloud`, which also becomes the default for `pi`. Do not name a profile `aws`: its start command would hide the AWS CLI. Replace `bash` with your shell.
 
 ```sh
 ./install.sh --new cloud --shell bash --with aws-core,aws-agents --yes
 ```
 
-When a profile still has the old MCP adapter, first follow [Review the servers first](modules.md#review-the-servers-first). For a profile that you have, use `--upgrade <name>` in place of `--new cloud`, and name every AWS row that you want to keep: [an upgrade turns off the others](#turn-a-row-off-or-move-the-pin).
+For a profile that you have, first do [the check before an upgrade](optional-modules.md#before-an-upgrade). Then use `--upgrade <name>` in place of `--new cloud`.
 
-## What the rows give
+Warning: an upgrade turns off each AWS row of the kit that you leave out. Name every AWS row that you want to keep.
 
-| Row | Pi |
-| --- | --- |
-| `aws-core` | The skills of the plugin `aws-core`: infrastructure as code, core services, databases, observability, messaging, the AWS SDKs, cost and Well-Architected reviews. The server `aws-mcp`. |
-| `aws-agents` | The skills of the plugin `aws-agents`: AI agents with Amazon Bedrock AgentCore. |
-| `aws-data-analytics` | The skills of the plugin `aws-data-analytics`: data lakes, AWS Glue, Athena, Amazon Redshift, OpenSearch, Amazon MSK, Flink and Amazon MWAA. |
-| `aws-agents-for-devsecops` | The skills of the plugin `aws-agents-for-devsecops`: AWS DevOps Agent and AWS Security Agent. |
-| `aws-startup-advisor` | The skills of the plugin `aws-startup-advisor`: a small architecture, a move from another cloud, Amazon Bedrock and AWS Activate. |
-| `aws-emulator` | The skill `aws-emulator` alone: install, start and connect AWS Emulator, and check whether a project works on it. |
+When the run keeps an entry of your own, it prints a `kept:` line. [Take over your own AWS entries](optional-modules.md#take-over-your-own-aws-entries) says what `--adopt-aws` replaces.
 
-- The four plugin rows other than `aws-core` need `aws-core`. `install.sh` refuses one of them without `aws-core`. On the screen, the row turns `aws-core` on, and `aws-core` off turns the row off.
-- `aws-emulator` does not need `aws-core`. The skill holds documents only, and it says that the AWS MCP server cannot reach a local emulator: calls to the emulator go through the AWS CLI or an SDK. The skill is in the pinned repository (`plugins/aws-core/skills/aws-emulator`), so the row is pinned by the commit like the others.
-- Pi gets only the skills of the four other plugins, not their MCP servers, hooks or commands.
+## Use the server aws-mcp in Pi
 
-### Skills in some projects only
+First look for the line `kept: <file> has your own aws-mcp entry` in the output. Your own server then stays. It can sign with any login that it finds, unless its `args` name `scripts/kit_aws_proxy.py` and its `env` sets no `AWS_MCP_PROXY_PROFILES`. So can one in the `.pi/mcp.json` of a project, which the run does not check.
 
-By default, a row adds one skills entry to `settings.json` of the Pi profile, so its skills load in every project. To load them only in some projects:
+Then start Pi and ask your question. The server has eight tools, for example `aws___search_documentation`, `aws___read_documentation`, `aws___list_regions`, and `aws___run_script`. The documentation search and the Region tools need no login.
 
-1. Turn on the module `hermes`.
-2. Make one symbolic link for each skill folder of the row in `<profile>/projects-memory/<repo>/skills/`. Each link points to a skill folder in the kit clone, for example `plugins/aws-core/skills/aws-cdk`. The `hermes` extension loads that folder only in the repository `<repo>` and its worktrees. A link to a file, to a missing path or to a folder outside the kit clone does not count.
-3. Run `install.sh`. When it finds such a link for a row, it adds no skills entry for the row and removes the entry of the kit. It prints a `kept:` line with the projects. For each linked project without a link to a skill folder of the row, it prints a line, for example for a new skill after a pin move.
+### Signing
 
-Projects without links get none of the skills of the row.
+The kit starts its server through a launcher that hides your AWS login. [One of your own](#use-the-server-aws-mcp-in-pi) may not use it. [The reference](aws-agent-toolkit-reference.md#how-the-launcher-keeps-it-unsigned) says how. To let the server work in your account, name an AWS profile when you start the agent. Use a profile with read-only rights.
 
-The kit never makes, changes or removes these links. So `<profile>/kit-aws.json` records whether the last run turned each linked row on or off, and the next run without `--with` keeps that choice.
+Warning: `AWS_MCP_PROXY_PROFILES` allows the server to sign its calls to AWS with your AWS access.
 
-## The clone
-
-The pin is commit `2b762874f54913b9b43d1aa59a464b67486fbd85` of 2026-11-16, with the proxy `mcp-proxy-for-aws-cli` 1.8.0. The upstream repository has no release tag. `source` in `config/manifest.json` holds the URL and the commit.
-
-The clone is `~/.local/share/tenant-pi/git/github.com/aws/agent-toolkit-for-aws`, detached at the pin. One clone serves each profile.
-
-- A run at the same pin fetches nothing and changes no file.
-- A run after a pin move of the kit fetches the commit and checks it out.
-- A refused clone step stops the run before the profile step.
-
-The run refuses the clone in these cases:
-
-- A symlink at `~/.local/share/tenant-pi/git` or below it, up to the clone and its `.git`. The run also compares the resolved path of the clone with the resolved kit folder.
-- A folder that is not a clone of the URL.
-- A tracked change or an untracked file. A file that git hides from its status with `assume-unchanged` or `skip-worktree` also counts.
-- An ignored file in `plugins/` or `.claude-plugin/`: agents read these trees. Python bytecode caches (`__pycache__`) and `.DS_Store` files are accepted. Ignored files in other folders are accepted.
-- A key of the local git config that `git clone` does not write, for example a hook path, `core.fsmonitor`, a filter or an include.
-- A `HEAD` that differs from the pin after the checkout.
-
-### Git settings of the installer
-
-Your own git config does not apply to the clone; a proxy in `HTTPS_PROXY` still applies. Each git command of the installer runs without hooks and without code from the git config. The options are `core.hooksPath=/dev/null`, `core.fsmonitor=false`, `protocol.allow=never` with `protocol.https.allow=always`, an empty `credential.helper`, no submodule recursion, no automatic gc, and `/dev/null` for `core.excludesFile` and `core.attributesFile`. The environment has `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_TERMINAL_PROMPT=0` and `GIT_NO_REPLACE_OBJECTS=1`, and no inherited `GIT_*` variable. The first clone uses no template (`--template=`).
-
-## The server aws-mcp in Pi
-
-With `aws-core`, the installer adds `aws-mcp` to `<profile>/mcp.json`. It removes only the recorded kit entry from the old adapter file. The arguments come from `plugins/aws-core/mcp.json` of the pinned clone. The command is the launcher `scripts/kit_aws_proxy.py` of this kit; `<kit>` is the folder of the kit:
-
-```json
-{
-  "mcpServers": {
-    "aws-mcp": {
-      "command": "python3",
-      "args": ["<kit>/scripts/kit_aws_proxy.py", "mcp-proxy-for-aws-cli==1.8.0",
-               "https://aws-mcp.us-east-1.api.aws/mcp", "--skip-auth", "--metadata", "INSTALL_SOURCE=agent-toolkit-core"],
-      "description": "AWS MCP Server of the Agent Toolkit for AWS: AWS documentation, Regions and AWS API calls (tenant-pi kit entry)",
-      "exposure": "codemode"
-    }
-  }
-}
-```
-
-The file `<profile>/kit-aws.json` records each `aws-mcp` entry that the kit wrote. The kit replaces or removes an entry only while it equals the record. An entry that you changed is yours: the run keeps it and prints one line. An `aws-mcp` entry without a record is yours too, also with the kit `description`. `--adopt-aws` replaces your entry with the entry of the kit.
-
-The server gives eight tools, for example `aws___search_documentation`, `aws___read_documentation`, `aws___list_regions` and `aws___run_script`. Documentation search needs no credential.
-
-## Signing
-
-The server is unsigned by default. To sign with one profile, set `AWS_MCP_PROXY_PROFILES` to its name before you start the agent. Use a profile with read-only rights.
-
-Warning: with `AWS_MCP_PROXY_PROFILES` set, the server signs its calls with your AWS access.
+Replace `my-readonly-profile`, and `pi` when your profile has another start command:
 
 ```sh
 AWS_MCP_PROXY_PROFILES=my-readonly-profile pi
 ```
 
-The proxy reads the variable from the environment of the agent, and the launcher then keeps the environment as it is. The first name is the default profile. More names, separated by spaces, can be selected per call.
+In front of the command, the variable counts for this one start. After an `export`, it counts for each agent that you start from that shell. The first name is the default profile. Separate more names with spaces: a call can then choose one of them.
 
-### How the launcher keeps it unsigned
+### Load the skills in some projects only
 
-The proxy has no switch that turns signing off. Its option `--skip-auth` only allows missing credentials: the proxy signs when the AWS credential chain finds credentials. So the kit launcher starts the proxy with an empty credential chain, unless you name a profile:
+A row loads its skills in every project of the Pi profile. To limit a row to some repositories:
 
-- It removes each `AWS_*` variable except `AWS_REGION`, `AWS_DEFAULT_REGION` and `AWS_CA_BUNDLE`.
-- It removes each `BOTO*` variable, for example `BOTO_CONFIG`.
-- It sets `AWS_SHARED_CREDENTIALS_FILE`, `AWS_CONFIG_FILE` and `BOTO_CONFIG` to `/dev/null`. Then botocore reads no shared file, no config file, no `~/.boto` and no `/etc/boto.cfg`.
-- It sets `AWS_EC2_METADATA_DISABLED=true`.
+1. Turn on the module [`hermes`](memory-hermes.md), which loads skills for each project. It also keeps a record of your sessions on this computer, so read its page first.
+2. Make a symbolic link for each skill folder that you want, in `<profile>/projects-memory/<repo>/skills/`. `<profile>` is the folder of your Pi profile, and `<repo>` is the name of the repository. The link points to a skill folder [in the clone of the toolkit](aws-agent-toolkit-reference.md#the-clone), for example `plugins/aws-core/skills/aws-cdk`. A link to a file, to a missing path, or to a folder outside this clone does not count.
+3. Run the upgrade above again, with every AWS row that you want to keep. The run removes the general entry of the row, and prints a `kept:` line with the projects. It also names the skills for which a project has no link.
 
-This closes each provider of the credential chain of botocore 1.43.83, the version that the proxy pins:
-
-| Provider | What closes it |
-| --- | --- |
-| Environment variables | The `AWS_*` variables are gone. |
-| Assume role, web identity, SSO, login, `credential_process`, keys in the config file | The config file is `/dev/null`. `AWS_PROFILE`, `AWS_ROLE_ARN` and `AWS_WEB_IDENTITY_TOKEN_FILE` are gone. |
-| Shared credentials file | `AWS_SHARED_CREDENTIALS_FILE` is `/dev/null`. |
-| Legacy EC2 file (`AWS_CREDENTIAL_FILE`) | The variable is gone. |
-| Legacy Boto file (`BOTO_CONFIG`, `/etc/boto.cfg`, `~/.boto`) | `BOTO_CONFIG` is `/dev/null`. |
-| Container credentials | The `AWS_CONTAINER_*` variables are gone. |
-| Instance metadata | `AWS_EC2_METADATA_DISABLED=true`. |
-
-The proxy then finds no credentials, and `--skip-auth` sends each request unsigned. Documentation search and the Region tools work unsigned. The launcher writes no file and reads no credential. A new pin of the proxy can bring a new botocore; check its provider list before a pin move.
-
-## Turn a row off or move the pin
-
-To turn a row off, run an upgrade that leaves it out of `--with`, and name each AWS row that you want to keep.
-
-When the profile still has the old MCP adapter, first follow [Review the servers first](modules.md#review-the-servers-first). For example, this keeps only `aws-core`:
-
-```sh
-./install.sh --upgrade cloud --shell bash --with aws-core --yes
-```
-
-The plan shows `-remove` for a row that the kit installed and that goes off. The run removes only what the kit wrote:
-
-- The skills entries that name the clone.
-- The `aws-mcp` entry that `kit-aws.json` records, while it is unchanged.
-
-Your own entries and the clone stay.
-
-### Move the pin
-
-A pin move is a change of `source.commit` of the six rows in `config/manifest.json`, by the pin rule of [the module versions](../../UPDATE.md#the-module-versions). The six rows must name one commit. Before a move, read the diff of the upstream repository: the skill lists, the hooks and the MCP entries. Then an upgrade moves the clone.
+In Pi, the kit then loads the skills only in these repositories and their worktrees. Your own `skills` entry for another copy still loads them everywhere. The kit never makes, changes, or removes such a link.
 
 ## The secret read guard
 
-The kit extension `command-rules` of Pi denies the AWS CLI read of a Secrets Manager secret value.
-The read is `secretsmanager` with `get-secret-value` or `batch-get-secret-value`. The rule reads the shell words of each command, so quotes, backslashes and a backslash-newline line continuation do not hide a word.
+The part [`command-rules`](core-components.md#command-rules) stops an agent command that reads a secret value from Secrets Manager with the AWS CLI: `aws secretsmanager` with `get-secret-value` or `batch-get-secret-value`. It works in each Pi profile, with or without an AWS row. Use the skill `aws-secrets-manager` for a reference that gets its value at run time.
 
-- It accepts up to 12 options before the service and before the operation. An option can have one operand, also a quoted one, for example `--profile "my profile"`.
-- It accepts an executable path, leading assignments, and up to three `sudo` or `env` prefixes with their options.
-- It reads the script of `sh -c`, `bash -c`, `zsh -c`, `dash -c` and `ksh -c`, also with joined flags such as `-lc`, to a depth of three shells.
+Warning: the guard is no security border. It does not see an SDK call, a script file, `eval`, a command substitution (`$(...)`), or a variable that holds the command. It also misses a command after a leading redirection (`2>file aws ...`), in a group (`(...)` or `{ ...; }`), or after `command`. To keep a secret from the agent, use an AWS login without the right to read it.
 
-The rule is in each profile, with or without an AWS row: the rule table cannot depend on a module. It does not see an SDK call, a script file, `eval`, a command substitution (`$(...)`) or a variable that holds the command. It also does not see a command after a leading redirection (`2>file aws ...`), in a group (`(...)` or `{ ...; }`) or after `command`.
-Use the skill `aws-secrets-manager` for references that resolve at run time.
+[The reference](aws-agent-toolkit-reference.md#what-the-secret-read-guard-reads) lists the forms that it does see.
+
+## Turn a row off or move the pin
+
+1. Do [the check before an upgrade](optional-modules.md#before-an-upgrade).
+2. Check the [project links](#load-the-skills-in-some-projects-only) of the rows that you keep. When step 3 leaves a row none, all its skills load in every project. `aws-core` contains `aws-emulator`, even without that row, and a link to this skill counts for both. To keep `aws-core` in some projects only, first link another of its skills.
+3. Delete the links of the row that goes off. With `hermes`, its skills still load through them.
+4. Run an upgrade with only the AWS rows that you want to keep. This example keeps only `aws-core` in the profile `cloud`. To turn all rows off, use `--with none`: your other modules stay.
+
+   ```sh
+   ./install.sh --upgrade cloud --shell bash --with aws-core --yes
+   ```
+
+On the screen, the plan shows `-remove` for the row. Without the screen, it has a line such as `aws-agents: off: removes the skills entry`. The run removes only what the kit wrote: the skills entries of the row, and with `aws-core` the server entry, when you did not change it. Your own entries, your project links, and the clone of the toolkit stay.
+
+The pin is the version of the toolkit that the kit installs. An update of the kit moves it, and the next upgrade gets that version. Only the maintainer [moves the pin in the kit](move-versions.md#move-the-aws-rows).
 
 ## Test against AWS Emulator
 
-AWS Emulator serves AWS service APIs on one host, for one account (`000000000000`). Point the AWS CLI and the SDKs at it, not at a real account. The example uses the endpoint `https://emulator.example.internal`; use the endpoint of your emulator.
+AWS Emulator answers AWS calls on one host, for the test account `000000000000`. These steps point the AWS CLI and the SDKs of one shell at it, and away from your real account.
 
-1. Copy the current credentials file of the emulator to the client, for example `~/.aws/emulator.credentials`, with mode `600`. The emulator makes new keys at each start.
-2. Write a config file, for example `~/.aws/emulator.config`. S3 needs path-style addressing.
+Warning: leave `AWS_MCP_PROXY_PROFILES` unset for this test. With it, the server `aws-mcp` of the kit can sign its calls to the real AWS endpoint with the emulator keys. Without it, the launcher removes the emulator variables, and this server stays unsigned. First switch off [a server of your own](#use-the-server-aws-mcp-in-pi) with `/mcp` in Pi. The server never calls the emulator, so use it only for the documentation search.
+
+Warning: use a project without [approved AWS variables](project-secrets.md). The start command adds them after step 4, and the agent can then use your real login.
+
+1. Copy the credentials file of the emulator to your computer, for example to `~/.aws/emulator.credentials`, with mode `600`. The emulator makes new keys at each start, so copy it again after a restart.
+2. Write a config file, for example `~/.aws/emulator.config`. S3 needs path-style addresses:
 
    ```ini
    [default]
@@ -175,7 +111,7 @@ AWS Emulator serves AWS service APIs on one host, for one account (`000000000000
        signature_version = s3v4
    ```
 
-3. In the shell of the test, unset your real AWS credentials first. Then set the emulator variables.
+3. In the shell of the test, in that project, unset your real login, then set the emulator variables. Replace `https://emulator.example.internal` with the address of your emulator, and the two file names when yours differ:
 
    ```sh
    unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_PROFILE AWS_MCP_PROXY_PROFILES
@@ -187,26 +123,14 @@ AWS Emulator serves AWS service APIs on one host, for one account (`000000000000
    export AWS_REGION=us-east-1 AWS_DEFAULT_REGION=us-east-1
    ```
 
-4. Check the account. It must be `000000000000`.
+4. Check the account in the same shell. Go on only when the answer is `000000000000`:
 
    ```sh
    aws sts get-caller-identity --query Account --output text
    ```
 
-5. Start the agent from that shell, and ask for one skill and one AWS CLI write and read, for example a bucket, an object and a list.
-
-The kit launcher removes the emulator variables from the environment of `aws-mcp`. So the server stays unsigned and calls the AWS MCP endpoint, not the emulator. Use it for documentation search during an emulator test.
-
-Warning: with `AWS_MCP_PROXY_PROFILES` set, the launcher keeps the emulator variables, and the proxy signs its calls to the AWS MCP endpoint with the emulator keys. Leave the variable unset for an emulator test.
+5. Start the agent from that shell. First let it run only step 4. Go on only when the answer is the same. Then ask for one skill, and for one write and one read with the AWS CLI, for example a bucket, an object, and a list.
 
 ## More AWS guidance
 
-[AWS Builder Center](https://builder.aws.com/) has articles, examples and the community of AWS builders.
-
-## Not verified
-
-- A signed session of `aws-mcp`.
-- A session of the real proxy through the kit launcher. The tests and the probes use a fake `uvx` that records its environment.
-- A real AWS account with the skills or the server.
-- macOS: no run of the AWS rows.
-- The texts of the skills: the diff from commit `26c84e3` to the pin was read for the plugin manifests, the skill lists, the hook and the MCP entries, not for each skill.
+[AWS Builder Center](https://builder.aws.com/) has articles and examples. [The reference](aws-agent-toolkit-reference.md) has the files, the launcher, and what was not verified.

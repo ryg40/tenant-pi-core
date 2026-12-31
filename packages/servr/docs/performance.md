@@ -1,64 +1,64 @@
-# Servr performance
+# Measure the speed of a Servr page
 
-This page gives the method and the baseline numbers of the page weight and the times of each Servr page. A later change of the delivery or of a page compares with these numbers. Run the same method again after the change, on the same hosts.
+This page is for a maintainer who changes a page of servr or its delivery. [The results so far](performance-results.md) has the last numbers of each page, the marks for a good value, and the lessons.
 
-The numbers are of two hosts:
+Two rules make two runs comparable:
 
-| Host | Use | System | Servr code | Measured |
-| --- | --- | --- | --- | --- |
-| Development host | the local address only; a small artifact store (2 items) and no Travelr data | Debian 12, Python 3.11.2 | server process of `3a66edb6`; static files read from the checkout at `08416932` (only the Configuratr files differ) | 2026-12-07 |
-| Public host | the public site, 138 artifacts, Travelr with 238 sessions (`page.json` 294,404 B) | Fedora 44, Python 3.14.10 | script run: the code of `3a66edb6` plus one change that was not on `main` on that date | 2026-12-07 |
+- Compare a host only with the same host and the same data. The number of artifacts, Travelr sessions, and other data decides most of the weight of a page.
+- Run both at a similar load of the computer, and write the load down (`uptime`).
 
-The data of a host decides most of the weight of the Travelr and Artifactr pages. So compare a host only with the same host.
+## Choose the script
 
-## The measure script
+| Question | Script |
+| --- | --- |
+| How large is the page, how many files does it need, and how fast does the server answer? | [`scripts/servr_measure.py`](../../../scripts/servr_measure.py), without a browser |
 
-[`scripts/servr_measure.py`](../../../scripts/servr_measure.py) measures the first view of each page with plain HTTP requests. It needs the running server and its CLI token.
+## Measure the weight and the answer time
 
-```sh
-python3 scripts/servr_measure.py            # a table
-python3 scripts/servr_measure.py --json     # each file, each status and each run
-```
+You need a checkout of the kit and a running servr. The commands run in the checkout. When servr does not use the port 6790, add `--port <port>`.
 
-- Pages: `/travelr`, `/artifactr` and `/configuratr`.
-- Safety: the script sends GET only. Each request passes one allow-list: the pages and a file below `/static/`.
-  It never requests `/login`, a path below `/api/` or a path of `STATE_PATHS`, the paths whose request changes state: `/walkr` (that GET starts `walkr-compare`), `/_walkr/`, `/logout`, `/memory` and the write paths of Artifactr and Configuratr.
-  A link to another path is listed as skipped. A page or a file of a page that does not answer 200 stops the run with exit 3: a missing file would make a page look lighter. The script follows no redirect.
-- Sign-in: the header `X-Tenant-Servr-Token` with the CLI token of `$XDG_STATE_HOME/tenant-servr/cli-token` (default `~/.local/state/tenant-servr/cli-token`). The host is a loopback address only. The script never prints the token.
-- Files of a page: each `src` and `href` of a `<script>`, `<link>` or `<img>` tag of the HTML, then the static imports of each script and the `@import` lines of each style sheet, to the end. A dynamic `import()` is listed as lazy and not fetched. A file that more pages use is counted for each page: each page is a first view with an empty cache.
-- Requests: the HTML and each file, one time each.
-- Bytes on the wire (`wire B`): the bytes received on the socket, with the status line and the headers. The request sends `Accept-Encoding: gzip, deflate, br, zstd`, so a compressed answer counts with its compressed size.
-- Bodies (`body B`): the bodies as sent, with no status line and no headers. Compare this column with a number of bodies only, for example a sum of file sizes.
-- By type (`html`, `js`, `css`, `other`): the bodies as sent, split by content type.
-- `gzip-9 B` (computed): the sum of each decoded body after gzip level 9. It shows what compression would give.
-- Elements: the count of start tags (`<` and a letter) in the HTML of the first run. It does not count elements that a script adds.
-- Time to first byte: from the connect to the first byte of the answer, as `time_starttransfer` of `curl`. Each page gets 3 GETs of its HTML (`--runs`). Run 1 is cold. Warm is the median of the other runs.
-- A cold time is cold only when no other client loaded the page shortly before: the server keeps the Configuratr inventory for 60 s.
+Known fault: in the core edition, the script stops with exit 3 and `/chat answered 404`, because it also asks for a page that this edition does not have.
 
-## Baseline
+1. Restart servr and open none of its pages, so that the first answer is really cold. Without a restart, `cold s` is only the first request: servr can answer it from its last inventory of Configuratr, also an old one.
+2. Measure before the change. The table goes to the screen, and `--json` gives each file and each run:
 
-### First view by the script, development host
+   ```sh
+   python3 scripts/servr_measure.py            # a table
+   python3 scripts/servr_measure.py --json     # each file, each status and each run
+   ```
 
-Run at 2026-12-07T20:54:06Z, `--runs 3`.
+3. Make the change, and restart servr with the changed code. [The reload rules](development.md#reload-rules) say why, and what a change of an app page needs.
+4. Measure again, before you open a page, and compare the row of your page.
 
-| Page | Requests | Wire B | Body B | HTML B | JS B | CSS B | Other B | gzip-9 B (computed) | Elements | TTFB cold s | TTFB warm s |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `/travelr` | 4 | 78,775 | 77,454 | 1,507 | 2,667 | 73,280 | 0 | 15,377 | 38 | 0.0007 | 0.0004 |
-| `/artifactr` | 7 | 66,613 | 64,367 | 5,574 | 24,403 | 34,390 | 0 | 19,111 | 108 | 0.0018 | 0.0005 |
-| `/configuratr` | 9 | 353,736 | 350,885 | 225,677 | 58,046 | 67,162 | 0 | 84,115 | 2,130 | 0.5752 | 0.0319 |
+The script has no option for one page. It always measures `/travelr`, `/artifactr`, and `/configuratr`.
 
-### First view by the script, public host
+### What each number means
 
-Run at 2026-12-07T20:54:10Z, `--runs 3`, from a copy of the script outside the checkout.
+| Column | Meaning |
+| --- | --- |
+| `req` | The HTML and each file, one time each |
+| `wire B` | The bytes on the socket, with the status line and the headers. The script accepts `gzip`, `deflate`, `br`, and `zstd`, so a compressed answer counts with its compressed size |
+| `body B` | The bodies as sent, without the headers. Compare this one with a sum of file sizes |
+| `html B`, `js B`, `css B`, `other B` | `body B`, split by content type |
+| `gzip-9 B` | What the decoded bodies would weigh with gzip level 9 (computed) |
+| `elements` | The start tags in the HTML of the first run, without the elements that a script adds |
+| `cold s`, `warm s` | The time from the connect to the first byte, as `time_starttransfer` of `curl`. `cold` is the first of the `--runs` requests of the HTML (3 by default), and `warm` the median of the others |
 
-| Page | Requests | Wire B | Body B | HTML B | JS B | CSS B | Other B | gzip-9 B (computed) | Elements | TTFB cold s | TTFB warm s |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `/travelr` | 4 | 750,160 | 748,837 | 672,890 | 2,667 | 73,280 | 0 | 83,400 | 11,133 | 0.0203 | 0.0160 |
-| `/artifactr` | 7 | 214,249 | 212,001 | 153,208 | 24,403 | 34,390 | 0 | 37,132 | 2,254 | 0.0158 | 0.0049 |
-| `/configuratr` | 9 | 340,042 | 337,191 | 217,987 | 55,037 | 64,167 | 0 | 81,773 | 2,093 | 0.2578 | 0.0267 |
+- The files of a page are each `src` and `href` of a `<script>`, `<link>`, or `<img>`, then the static imports of each script and the `@import` lines of each style sheet, to the end. A dynamic `import()` shows as `lazy` and is not read.
+- Each page counts as a first view with an empty cache, so a shared file counts for each page.
+- A browser also loads what a script asks for later, for example `/api/state`. So its number of requests can be higher.
 
-## Limits
+### What the script does not do
 
-- Not measured: the public site through its proxy and its login.
-- The measure script counts the files that the HTML names and their static imports. A browser also loads what a script asks for after the start, for example `/api/state`.
-- Each number is of one time and one data set. A host with more artifacts or Travelr sessions gives larger pages.
+- It sends only `GET`, only to a loopback address, and only for the pages and the files below `/static/` and `/_app/`.
+- It never asks for `/login`, a path below `/api/`, or a path whose request changes something, such as `/walkr`, `/logout`, and `/memory` (`STATE_PATHS` in the script). It lists a link to another path as `skipped`.
+- It signs in with the local token of `~/.local/state/tenant-servr/cli-token`, or below `$XDG_STATE_HOME`, and never prints it. `--token-file` names another file.
+- It follows no redirect. A page or file that does not answer 200 stops the run with exit 3, because a missing file would make the page look lighter. Exit 2 is a refused argument or token file.
+
+## What no run has measured
+
+- The public site through its proxy and its login.
+
+## Speed rounds and results
+
+[Results and lessons](performance-results.md) has them, with speed round 2 of the Walkr page (all files in one wave of requests).

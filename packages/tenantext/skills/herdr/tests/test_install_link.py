@@ -99,6 +99,8 @@ class InstallLink(unittest.TestCase):
                              os.path.join(core, "scripts/role_set.py"))
             self.assertEqual(os.path.realpath(os.path.join(home, ".local/bin/herdr-place")),
                              os.path.join(core, "scripts/place.py"))
+            self.assertEqual(os.path.realpath(os.path.join(home, ".local/bin/model-place")),
+                             os.path.join(core, "scripts/model_place.py"))
             # A home with no Claude Code link through the shared link gets the core copy.
             os.makedirs(os.path.join(base, "home2/.pi/agent"))
             install(os.path.join(base, "home2"), full)

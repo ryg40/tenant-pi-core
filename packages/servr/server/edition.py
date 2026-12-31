@@ -16,6 +16,8 @@ import re
 KIT = Path(__file__).resolve().parents[3]
 # The folder of the marker files, as path parts below the kit.
 MARKERS = ('packages', 'tenantext', 'skills', 'herdr', 'scripts')
+# The private key of Web Push. Only the server itself may have it, also in an edition without Web Push.
+PRIVATE_ENV = 'SERVR_VAPID_PRIVATE_KEY'
 # Each harness beside Pi, in the order pi, claude, agy, with the catalog items (config/catalog.json) that are parts of
 # it. An edition without the harness shows none of its items.
 HARNESS_ITEMS = (('claude', ('claude-code-plugin', 'claude-aws-plugins')), ('agy', ('agy',)))

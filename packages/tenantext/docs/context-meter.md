@@ -1,282 +1,96 @@
 # Context meter
 
-The context meter shows current context pressure without making a provider request. It works without the main Tenantext extension.
-
-## Installation
-
-1. Add `extensions/context-meter/index.ts` to Pi's extension paths.
-   Pi loads the meter as an independent extension.
-2. Place the meter after extensions that change provider payloads.
-   Its request hook then sees their final changes.
-3. Run `/reload`.
-   The meter appears below the editor.
-
-For an isolated local smoke session, use:
-
-```bash
-pi --offline --no-session --no-extensions \
-  --provider example-provider --model example-model --thinking low \
-  -e ./extensions/context-meter/index.ts
-```
-
-Replace the example provider and model with a configured pair. This command still loads other configured resources unless you disable them separately. Do not submit a prompt during a no-inference smoke test.
+The context meter shows how full the context of your Pi session is: what the model has in view now, compared with what it can take. In a kit profile it is the bar of [the operations footer](ops-footer.md#context-bar). The meter counts on your computer. It makes no model call, and sends nothing unless you set up [the next-move chip](#next-move-chip).
 
 ## Display
 
-The meter uses a full-width source bar and a separate compact status row.
+The colored blocks are in use, and the dark block at the right is free:
 
-| Stage | Default percentage | Action |
+| Block | What it holds | Color |
 | --- | --- | --- |
-| `OK` | Below 60% | Continue normally |
-| `PLAN` | 60% to below 75% | Finish this unit and prepare a handoff |
-| `WARN` | 75% to below 90% | Start a new session or compact |
-| `CRIT` | 90% and above | Stop adding large context and transition now |
-| `UNK` | Unknown usage or window | Check the model and wait for usage data |
+| `sys` | The system instructions | Light blue |
+| `prompt` | Your messages, images, summaries and messages of extensions | Green |
+| `assistant` | The answers and the tool calls | Blue |
+| `think` | The saved thinking text | Violet |
+| `tools` | The tool results, with the output of shell commands | Sand |
+| `free` | The space that is left | Dark |
 
-`SYS!` appears when the estimated system prompt reaches the configured warning threshold. The default threshold is 10,000 tokens.
+The free block changes its color at three marks, `▏`, here with their default values. The footer shows no `OK`, and `?%` for `UNK`:
 
-| Source | Meaning | Dark-theme background |
-| --- | --- | --- |
-| `sys` | Complete system instructions | Mint `#7DD3A8` |
-| `prompt` | User messages, images, custom messages, and summaries | Rose `#F0A6CA` |
-| `assistant` | Visible assistant text and tool calls | Cyan `#7CC4D8` |
-| `think` | Stored thinking text | Violet `#A78BFA` |
-| `tools` | Tool results and included shell output | Amber `#F2C26B` |
-| `free` | Remaining model context | Slate `#273244` |
+| Stage | Used | Free block | What to do |
+| --- | --- | --- | --- |
+| `OK` | Below 60% | Dark | Go on |
+| `PLAN` | From 60% | Blue | Finish this piece of work, and prepare a handoff |
+| `WARN` | From 75% | Amber | Start a new session, or type `/compact` to shorten this one |
+| `CRIT` | From 90% | Red | Add no large text. Start a new session or type `/compact` now |
+| `UNK` | Not known | Gray | Check the model and wait for the next answer. After a compaction, this is normal |
 
-The bar is the shared segmented-bar primitive in `extensions/context-meter/bar.ts`. The operations footer draws the same bar.
+- `SYS!`, `sys!` or `sys 20.8k!` means that the system instructions have 10,000 tokens or more, by default. [`/tenantext context`](tenantext.md) shows what fills them.
+- `◆` is the point at which a coordinator gets the order to hand off. See [the handoff point](ops-footer.md#the-handoff-point).
+- `/context-meter` opens the report with the numbers behind the bar and the next mark. The shares of the blocks are estimates. The total is the value of Pi, and the percentage shows also above 100%.
 
-Thin `▏` markers sit at the configured thresholds. Inside a used block the marker is dark, so a crossed threshold stays visible. The free block lightens slightly at each threshold.
+A small block has a short name or none. Without color, with `NO_COLOR` set or with `TERM=dumb` in the shell that starts Pi, the used blocks are `▓`, the free space is `·` and the marks are `│`.
 
-Labels sit inside their blocks and use the longest form that fits the block: `assistant`, `as`, or none. Tiny blocks stay unlabeled. Markers take priority over labels.
+## Hide or show the meter
 
-The standalone widget keeps its status row for stage, totals, guidance, and marker positions. The footer puts totals inside the bar instead.
-
-| Width | Display |
-| --- | --- |
-| At least 120 | Full labels where possible, totals, guidance, and marker positions |
-| 80–119 | Short labels, totals, and guidance |
-| 40–79 | Short labels, totals, and active warning |
-| 20–39 | Letter labels, stage, percentage, and active warning |
-| Below 20 | One status row; stage and percentage take priority |
-| 0 | No rows |
-| 1 | One stage letter; the full status cannot fit |
-
-At tiny widths, `O`, `P`, `W`, `C`, and `U` mean the corresponding stages. `U` never means normal usage.
-
-The renderer uses the exact supplied width. It measures and truncates styled text through Pi's ANSI-safe TUI helpers.
-
-### Palette
-
-The meter and the operations footer share one palette in `extensions/context-meter/bar.ts`. The used blocks are muted, low-chroma hues at one perceived luminance (Rec. 601 luma 155 to 190), so they read as data and never as a warning. Hue walks cool to warm along the bar, and adjacent blocks differ by at least 30°.
-
-| Block | RGB | Role |
-| --- | --- | --- |
-| sys | `129;161;193` frost | System prompt: infrastructure, the coolest color |
-| prompt | `136;192;176` sage | User prompts |
-| assistant | `122;162;247` blue | Model output |
-| think | `170;150;232` lavender | Reasoning |
-| tools | `202;182;146` sand | Tool results, usually the largest block, so the calmest color |
-| free | `27;33;46` slate | Remaining window; tints indigo at PLAN, amber at WARN, red at CRIT |
-
-Saturated amber (`255;196;96`) and red (`255;122;122`) appear only in stage words, alert glyphs, and threshold bands. Every used block takes dark label ink.
-
-Set `NO_COLOR` or use `TERM=dumb` to disable meter colors. Used blocks fill with `▓`, free space with `·`, and markers use `│`. Labels and stage text remain visible.
-
-## Commands
+The bar of the footer goes away only [with the footer](ops-footer-settings.md#hide-or-show-a-row). Without the footer, the meter has a bar of its own below the editor, with a row for the stage and the totals. These commands switch that one:
 
 | Command | Result |
 | --- | --- |
-| `/context-meter` | Open the local report |
-| `/context-meter report` | Open the local report |
-| `/context-meter on` | Show the standalone meter for this session |
-| `/context-meter off` | Hide the standalone meter for this session |
-| `/context-meter save` | Save current settings as defaults |
-| `/context-meter help` | Show command help |
-
-The TUI report is a temporary scrollable dialog. Use the arrow keys to scroll, then Enter or Escape to close it.
-
-RPC mode uses a UI notification. Print and JSON modes do not create a widget or inject a report into context.
+| `/context-meter`, `/context-meter report` | Opens the report. Scroll with the arrow keys, and close it with Enter or Escape |
+| `/context-meter on` | Shows the own bar in this session |
+| `/context-meter off` | Hides it in this session. This does not stop [the next-move chip](#next-move-chip) |
+| `/context-meter save` | Saves the settings of this session as your default. Read [the warning](#settings) first |
+| `/context-meter help` | Shows the commands |
 
 ## Settings
 
-`PI_CODING_AGENT_DIR` overrides the default settings directory, `~/.pi/agent`, as in Pi. A leading `~` expands to the home directory.
+Warning: with one mistake in the file, Pi shows a warning and uses all defaults. `/context-meter save` then replaces the whole file, and it always drops unknown keys. Correct the file and run `/reload` first.
 
-The default settings file is `~/.pi/agent/context-meter/settings.json`:
+The file is `~/.pi/agent/context-meter/settings.json`. When `PI_CODING_AGENT_DIR` is set, as in the start command of a kit profile, it is `context-meter/settings.json` in that folder. Write only the keys that you want to change, then run `/reload`:
 
 ```json
 {
-  "enabled": true,
-  "preparePercent": 60,
-  "transitionPercent": 75,
-  "criticalPercent": 90,
-  "systemPromptWarningTokens": 10000,
-  "nextMoveUrl": "",
-  "nextMoveKeyEnv": "TENANTEXT_NEXT_MOVE_KEY",
-  "nextMoveTimeoutMs": 150,
-  "nextMoveMinConfidence": 0.3
+  "preparePercent": 50,
+  "transitionPercent": 70
 }
 ```
 
-Percentage thresholds must increase within the inclusive range from 1 to 100. The system warning threshold must be a positive safe integer.
+| Key | Default | Values |
+| --- | --- | --- |
+| `enabled` | `true` | `false` hides the own bar of the meter |
+| `preparePercent`, `transitionPercent`, `criticalPercent` | `60`, `75`, `90` | The marks of `PLAN`, `WARN` and `CRIT`. They must rise, from 1 to 100 |
+| `systemPromptWarningTokens` | `10000` | A whole number above 0, for `SYS!` |
+| `nextMoveUrl` | `""` | The address of [the next-move chip](#next-move-chip). Empty: off |
+| `nextMoveKeyEnv` | `"TENANTEXT_NEXT_MOVE_KEY"` | The name of the variable that holds its key. The key is never in this file |
+| `nextMoveTimeoutMs` | `150` | How long the meter waits for the answer, from 1 |
+| `nextMoveMinConfidence` | `0.3` | From 0 to 1. How far the best answer must be ahead of the second |
 
-Missing fields use defaults. Invalid JSON, invalid fields, or unreadable files cause a safe fallback to all defaults.
+## Next-move chip
 
-The meter reports invalid settings without exposing file contents. It does not overwrite an invalid file unless you run `save`.
+The chip suggests your next move, for example `next: compact 0.99`: `continue`, `compact`, `handoff`, `commit` or `validate`. The number is the probability of this answer. It is off until you set `nextMoveUrl`. It needs a decision server, a program that answers a question with a fixed list of choices.
 
-Unknown keys never enter the saved file. Saving uses a temporary file and an atomic rename.
+Warning: each request sends the last 300 characters of your last message, also words before a long gap, because each gap counts as one space. Use only a decision server on your own computer, not a paid or remote service.
 
-The `on` and `off` commands change only memory until `save`. Reload reads the saved defaults again.
+1. Test your server. Go to `packages/tenantext` in the kit clone. Replace `<nextMoveUrl>` with the full address with port and path, and `...` with the key of the server. The test sends the invented messages of the kit, not yours:
 
-### Next-move chip
+   ```bash
+   TENANTEXT_NEXT_MOVE_KEY=... node --experimental-strip-types scripts/next-move-check.ts "<nextMoveUrl>"
+   ```
 
-The chip suggests the next move, for example `next: compact 0.99`. It is off until `nextMoveUrl` is set.
+2. When the server needs a key, export `TENANTEXT_NEXT_MOVE_KEY` in the shell in which you start Pi. The meter sends it to that address with each request.
+3. Set `nextMoveUrl` in [the settings file](#settings), and start Pi again in that shell.
 
-After each agent run, the meter sends one request to the decision server at `nextMoveUrl` with this state:
+After a run of the agent, the meter sends the used context in percent, the number of your messages, whether the last tool failed, and the end of your last message. Without a known use, it sends nothing. The bar and the footer share one request for each run. It goes out also when both are hidden.
 
-```json
-{"context_used_pct": 82, "turns": 46, "last_tool_error": false, "last_user_message": "ok now also add the tests"}
-```
-
-The question is a `choice` over `continue`, `compact`, `handoff`, `commit` and `validate`. The number in the chip is the probability of the top answer.
-
-| Setting | Meaning |
-| --- | --- |
-| `nextMoveUrl` | Full URL of a local decision server that answers a `choice` question. Use your server's port and path. Empty: off. |
-| `nextMoveKeyEnv` | Name of the environment variable that holds the endpoint key. The key is never stored in the settings file. |
-| `nextMoveTimeoutMs` | Request timeout. A late answer shows nothing. |
-| `nextMoveMinConfidence` | Minimum margin between the top two answers (0 to 1). A less certain answer shows nothing. |
-
-The call never blocks rendering. Timeouts, errors and low confidence show no chip. Compaction, tree changes and model changes clear the chip.
-
-### Failure policy
-
-The meter never retries a decision call and never loops. Each finished agent run allows at most one call.
-
-| Rule | Behavior |
-| --- | --- |
-| Hard timeout | `nextMoveTimeoutMs` (default 150 ms) ends every call. |
-| One in flight | A run that ends while a call is open makes no second call. |
-| Cooldown | After a failed call (offline, timeout, HTTP error, bad body) the meter skips calls for 30 s. Each further failure doubles the pause, up to 10 minutes. One good answer clears it. A changed `nextMoveUrl` starts a clean record. |
-| Shutdown | `session_shutdown` aborts the open call. |
-| Render paths | `render()` and the footer never call the endpoint; they read the cached answer. |
-
-An answer the confidence gate hides is not a failure. It does not start a cooldown.
-
-`/context-meter report` shows the state on the `Next-move chip:` line: off, on, or `paused after N failed calls; next try in S s`.
+The chip shows from 60 columns up, in the footer only when its row has room. A late, failed or unsure answer shows nothing, and the meter does not ask again. After a failure, it waits 30 seconds, then twice as long each time, up to 10 minutes. `/ops-footer report` and `/context-meter report` show this state in the line `Next-move chip:`. A compaction, another model or a move in the session tree removes the chip.
 
 ### Switch: /tenantext-decisions
 
-`/tenantext-decisions off` blocks every Tenantext call to a decision server. The meter clears the chip and makes no call until `on`. `status` or no argument shows the current state and whether `nextMoveUrl` is set.
+`/tenantext-decisions off` stops the next-move requests of the meter and the footer and clears their chips: in this session at once, in others of this profile from their next start or `/reload`. Each other profile needs its own switch. `on` allows them again. `status`, or no word, shows the state and whether `nextMoveUrl` is set. The switch is also in `/tenantext settings`, as **Decision-server calls**. It is the key `decisions` in `tenantext/settings.json` of the Pi agent folder, and holds also when the main Tenantext extension is off.
 
-The switch is the `decisions` key in `~/.pi/agent/tenantext/settings.json`. The command saves it at once, and the meter applies it without a restart through the `tenantext:decisions` event. The `/tenantext settings` menu offers the same switch as "Decision-server calls". The meter reads the saved value at session start, so the switch also holds when the main Tenantext extension is not loaded.
-The operations footer shows the chip on the model row at 60 columns or more. The standalone meter shows it at 60 columns or more.
+Other parts, such as [the memory search](../../../docs/guides/privacy-memory.md#memory-search) and its measuring mode, can still ask a decision model.
 
-Check a server against labeled session states before you enable it:
+## Palette
 
-```bash
-TENANTEXT_NEXT_MOVE_KEY=... node --experimental-strip-types scripts/next-move-check.ts "<nextMoveUrl>"
-```
-
-Warning: the request contains the last 300 characters of your last message. Use a local decision server only. Do not point `nextMoveUrl` at a paid or remote service.
-
-## Measurement and limits
-
-The numerator comes from `ctx.getContextUsage().tokens`. The denominator comes from the active `ctx.model.contextWindow`, not a catalog constant.
-
-Unknown usage or window values stay unknown. After compaction, Pi can report unknown usage until its next response.
-
-The meter reads `buildSessionProjection()` during lifecycle events. This active projection includes compaction summaries and context edits, not the full historical transcript.
-
-The `context_with_system` event supplies the request projection after earlier context handlers. The meter keeps only numeric category estimates.
-
-The `before_provider_request` hook measures supported provider instruction fields:
-
-- OpenAI-style `instructions`, plus system and developer messages in `input` or `messages`.
-- Anthropic and Bedrock `system` text blocks.
-- Google `systemInstruction`, including `config.systemInstruction`.
-
-Supported payloads replace the Pi prompt fallback. The meter never adds both measurements together.
-
-Identical instruction text across fields counts once. Serialized prompt patches count as instruction text, not as extra user prompts.
-
-Forced system prompts and earlier chained changes appear in the serialized payload. Unsupported payloads use `ctx.getSystemPrompt()` instead.
-
-Not verified by the API: changes from later `before_provider_request` handlers. Pi provides no final-payload observer after that chain.
-
-Load the active meter consumer last to observe earlier payload changes. The report always states its measurement source and this load-order limit.
-
-Text estimates use four characters per token. Each image contributes a fixed estimate of 1,024 tokens; the meter never tokenizes base64 data.
-
-Image dimensions, provider tokenization, hidden reasoning, tool schemas, and message framing can change actual counts. Image estimates are not billing estimates.
-
-The bar scales source estimates to Pi's current usage. It then uses largest-remainder allocation to assign every terminal cell.
-
-Largest-remainder allocation gives leftover cells to the largest fractional shares. This keeps the displayed total consistent with the model window.
-
-If usage exceeds the window, the bar clamps used space to the full width. The status still shows the actual percentage.
-
-If source evidence is empty, the estimated prompt category receives the residual used space. The report labels all source values as estimates.
-
-## Ownership and lifecycle
-
-The standalone extension owns only the `context-meter` below-editor widget and command. It does not replace Pi's footer or Tenantext status segments.
-
-`/tenantext context` remains the separate startup-source report. The context meter does not replace that analysis.
-
-The operations footer imports `createContextMeter` from `extensions/context-meter/service.ts`. It does not import the standalone entry point.
-
-Each consumer can create its own service. The service owns no widget, command, footer, timer, or network connection.
-
-The ownership bus uses these events:
-
-- `tenantext:ops-footer:ownership` carries `{ active: boolean }`.
-- `tenantext:ops-footer:query` requests the current ownership state.
-
-The standalone widget hides when operations-footer ownership becomes active. It returns only when ownership ends and the user enabled it.
-
-The standalone extension queries ownership at session start. This supports either extension load order and separate extension API objects.
-
-The service refreshes on session start, tree changes, message completion, turn completion, context projection, provider requests, compaction outcomes, and model changes.
-
-It also refreshes when the agent ends or settles. Reload creates fresh state from the current session.
-
-Shutdown removes service hooks, subscriptions, and the widget. Pi handles resize delivery through `render(width)`; the meter creates no resize listeners.
-
-Rendering reads only cached numeric data and settings. It does not read files or scan session entries.
-
-## Privacy
-
-The meter makes no provider requests and starts no background work. It never writes messages, history entries, token histories, or measured values to model context.
-
-Exception: when `nextMoveUrl` is set, the meter sends one request per agent run to that URL. The request holds the context percentage, the turn count, the last tool-error flag, and the last 300 characters of the last user message.
-
-It discards prompt and message text after each event. Saved data contains only known user settings.
-
-## Verification
-
-Automated tests cover threshold boundaries, unknown values, source allocation, settings failures, active projections, compaction, context edits, model changes, and ownership.
-
-Decision-call tests prove the bounds: 400 agent runs against a failing endpoint make one call; 10,000 runs over 28 hours make about 170 breaker admissions; `off` makes none; shutdown closes the open request.
-
-They also cover cleanup, command persistence, report privacy, and repeated resizing. Width tests measure styled output directly with `visibleWidth()`.
-
-| Tested width |
-| --- |
-| 0 |
-| 1 |
-| 8 |
-| 12 |
-| 20 |
-| 30 |
-| 40 |
-| 50 |
-| 80 |
-| 120 |
-| 200 |
-
-Dynamic label tests include ANSI colors, combining marks, CJK text, and emoji.
-
-For interactive checks without inference, test a mobile-width pane, full-screen zoom, repeated idle resizing, and local commands.
-
-Not verified interactively: resizing during inference, live compaction, or model switching. Deterministic lifecycle tests cover compaction and model changes without provider requests.
+[The page for the maintainer](context-meter-maintenance.md#colors) has the colors.

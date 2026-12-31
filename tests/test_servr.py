@@ -1662,6 +1662,27 @@ def fake_walkr(test, scratch):
     return live, walkr_port, token
 
 
+class LogTests(unittest.TestCase):
+    def test_the_log_names_method_path_and_status_and_never_the_query(self):
+        scratch = Scratch(self)
+        scratch.servr_ok('start')
+        word = 'quixotic'
+        for line in (f'GET /memory/api/search?q={word} HTTP/1.1', f'GET /memory/api/search%3Fq={word} HTTP/1.1',
+                     f'GET /memory/api/search%253fq={word} HTTP/1.1', f'POST /memory/api/search?q={word} HTTP/1.1',
+                     f'GET /memory/api/search?q=two {word} HTTP/1.1', f'GET /memory/api/search?q=two {word}',
+                     f'GET /memory/api/search?q={word}', f'GET /memory/api/search?q=a?{word}%0a HTTP/1.1 {word}'):
+            with socket.create_connection(('127.0.0.1', scratch.port), timeout=10) as client:
+                client.sendall(f'{line}\r\nHost: 127.0.0.1:{scratch.port}\r\nConnection: close\r\n\r\n'.encode())
+                answer = b''.join(iter(lambda: client.recv(65536), b''))
+            # A redirect to the login names the address. Python answers a wrong version with no status line, only a body.
+            if not answer.startswith(b'HTTP/1.1 303'):
+                self.assertNotIn(word.encode(), answer, line)
+        log = (scratch.state.parent / 'server.log').read_text()
+        self.assertNotIn(word, log)
+        self.assertRegex(log, r'"GET /memory/api/search HTTP/1\.1" [1-5][0-9]{2} ')
+        self.assertRegex(log, r'"POST /memory/api/search HTTP/1\.1" [1-5][0-9]{2} ')
+
+
 class WalkrTests(unittest.TestCase):
     def test_healthz_and_the_walkr_page_hold_no_value_of_the_walkr_record(self):
         scratch = Scratch(self)
@@ -1965,6 +1986,20 @@ class StartOffTests(unittest.TestCase):
         scratch.servr_ok('off', '--keep-walkr')
         self.assertEqual(0, child.wait(timeout=10))
         self.assertIsNone(health_pid(scratch.port))
+
+    def test_start_with_a_verifier_and_a_python_without_scrypt_starts_no_server(self):
+        # Apple's /usr/bin/python3 has no hashlib.scrypt: its server would answer /healthz and fail at each sign-in.
+        scratch = Scratch(self)
+        scratch.servr_ok('start')
+        scratch.servr_ok('off')
+        self.assertTrue((scratch.home / '.config/tenant-servr/admin-login.json').is_file())
+        site = scratch.base / 'site'
+        site.mkdir()
+        (site / 'sitecustomize.py').write_text('import hashlib\n\ndel hashlib.scrypt\n')
+        done = scratch.servr('start', PYTHONPATH=str(site))
+        self.assertEqual(3, done.returncode, done.stderr)
+        self.assertIsNone(health_pid(scratch.port))
+        self.assertFalse(scratch.state.exists())
 
     def test_the_server_listens_without_a_name_lookup(self):
         # A reverse lookup can wait on the network before the server listens (macOS). Here each lookup fails.

@@ -1,5 +1,5 @@
-// hermes-memory: the memory of the pi-hermes-memory extension, read from
-// read-only mounts.
+// hermes-memory: the memory of the pi-hermes-memory extension. The app
+// needs only read access to these folders.
 //
 // - `path`: the hermes root with MEMORY.md, USER.md, failures.md and sessions.db.
 // - `projectsPath` (optional): the projects root with <project>/MEMORY.md.

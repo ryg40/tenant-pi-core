@@ -16,6 +16,9 @@ export const SOURCE_LABELS: Record<CopilotSourceId, string> = {
 	"copilot-cli": "Copilot CLI config",
 	gh: "GitHub CLI (gh auth token)",
 };
+/** The variables that can hold a GitHub token. A variable does not say which host its token belongs to. */
+export const TOKEN_VARIABLES = ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"] as const;
+export type TokenHosts = Partial<Record<typeof TOKEN_VARIABLES[number], string>>;
 export interface CopilotCredential { source: CopilotSourceId; token: string; domain: string; detail: string }
 export interface DetectOptions {
 	env?: NodeJS.ProcessEnv;
@@ -25,10 +28,12 @@ export interface DetectOptions {
 	readPiCredential?: () => unknown;
 	/** Pi's `settings.json`, for `defaultProvider` and `enabledModels`. */
 	readPiSettings?: () => unknown;
-	/** Runs `gh auth token`. Injected for tests. */
-	ghToken?: (domain: string) => Promise<string | undefined>;
+	/** Runs `gh auth token` with this environment. Injected for tests. */
+	ghToken?: (domain: string, env: NodeJS.ProcessEnv) => Promise<string | undefined>;
 	sources?: readonly CopilotSourceId[];
 	domain?: string;
+	/** The host of the token in a variable, from the settings of the profile. A variable without an entry belongs to github.com. */
+	tokenHosts?: TokenHosts;
 }
 
 const TOKEN = /^(?:gho|ghu|ghp|github_pat)_[A-Za-z0-9_]{20,255}$/;
@@ -59,11 +64,35 @@ function piSource(options: DetectOptions): CopilotCredential[] {
 	const domain = normalizeDomain(credential.enterpriseUrl) ?? options.domain ?? "github.com";
 	return [{ source: "pi", token: String(credential.refresh).trim(), domain, detail: "auth.json github-copilot" }];
 }
+const ownHost = (options: DetectOptions, name: typeof TOKEN_VARIABLES[number]): string => options.tokenHosts?.[name] ?? "github.com";
+/** The host that the settings or `GH_HOST` ask for. Undefined: each token goes to its own host. */
+const askedHost = (options: DetectOptions): string | undefined => options.domain ?? normalizeDomain((options.env ?? process.env).GH_HOST);
+/** A token of a variable goes only to its own host, and to no host when `domain` or `GH_HOST` names another one. */
+const allowed = (options: DetectOptions, name: typeof TOKEN_VARIABLES[number]): boolean => [undefined, ownHost(options, name)].includes(askedHost(options));
+/** The host that `gh` is asked for: the one of `domain`, never the one of GH_HOST. */
+const ghHost = (options: DetectOptions): string => options.domain ?? "github.com";
+/** Whether `gh` may see a variable: `gh auth token` answers with it as the token of the host that it is asked for. */
+const allowedInGh = (options: DetectOptions, name: typeof TOKEN_VARIABLES[number]): boolean => allowed(options, name) && ownHost(options, name) === ghHost(options);
 function envSource(options: DetectOptions): CopilotCredential[] {
 	const env = options.env ?? process.env;
-	const domain = options.domain ?? normalizeDomain(env.GH_HOST) ?? "github.com";
-	return ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"].filter(name => isGitHubToken(env[name]))
-		.map(name => ({ source: "env" as const, token: env[name]!.trim(), domain, detail: name }));
+	return TOKEN_VARIABLES.filter(name => isGitHubToken(env[name]) && allowed(options, name))
+		.map(name => ({ source: "env" as const, token: env[name]!.trim(), domain: ownHost(options, name), detail: name }));
+}
+/**
+ * One line for each variable that is not sent, for the reports: why, and the setting that allows this variable alone. Two
+ * variables can hold tokens of two hosts, so no line names both. Without the source `env`, `gh` can still answer with a variable.
+ */
+export function withheldTokens(options: DetectOptions): string[] | undefined {
+	const env = options.env ?? process.env, asked = askedHost(options), sources = options.sources ?? SOURCE_ORDER;
+	const viaEnv = sources.includes("env");
+	if (!viaEnv && !sources.includes("gh")) return;
+	const names = TOKEN_VARIABLES.filter(name => isGitHubToken(env[name]) && (viaEnv ? !allowed(options, name) : name !== "COPILOT_GITHUB_TOKEN" && !allowedInGh(options, name)));
+	if (!names.length) return;
+	// Without `domain`, `gh` is asked for github.com: then only the source `env` sends the variable to another host.
+	const source = viaEnv || options.domain ? "" : `, and add "env" to "sources"`;
+	return names.map(name => allowed(options, name)
+		? `Not sent to ${ownHost(options, name)}, its host in "tokenHosts": ${name}. The source "gh" asks only for ${ghHost(options)} here. To send this token, add "env" to "sources" in copilot-usage/settings.json of the profile.`
+		: `Not sent to ${asked}, the host of ${options.domain ? "the setting domain" : "GH_HOST"}: ${name}. It counts as a token of ${ownHost(options, name)}. Only if this token belongs to ${asked}, add "tokenHosts": { "${name}": "${asked}" } to copilot-usage/settings.json of the profile${source}.`);
 }
 /** copilot.vim, copilot.lua, JetBrains, and Xcode keep `oauth_token` in `github-copilot/apps.json` or `hosts.json`. */
 function editorSource(options: DetectOptions): CopilotCredential[] {
@@ -97,9 +126,9 @@ function copilotCliSource(options: DetectOptions): CopilotCredential[] {
 	return out;
 }
 const GH_PATHS = ["gh", "/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/usr/bin/gh"];
-export function runGhToken(domain: string): Promise<string | undefined> {
+export function runGhToken(domain: string, env: NodeJS.ProcessEnv = process.env): Promise<string | undefined> {
 	const attempt = (index: number): Promise<string | undefined> => index >= GH_PATHS.length ? Promise.resolve(undefined) : new Promise(resolve => {
-		execFile(GH_PATHS[index], ["auth", "token", "--hostname", domain], { timeout: 3000, env: { ...process.env, GH_PROMPT_DISABLED: "1", NO_COLOR: "1" } }, (error, stdout) => {
+		execFile(GH_PATHS[index], ["auth", "token", "--hostname", domain], { timeout: 3000, env: { ...env, GH_PROMPT_DISABLED: "1", NO_COLOR: "1" } }, (error, stdout) => {
 			if (error && (error as NodeJS.ErrnoException).code === "ENOENT") resolve(attempt(index + 1));
 			else resolve(!error && isGitHubToken(stdout) ? stdout.trim() : undefined);
 		});
@@ -107,9 +136,12 @@ export function runGhToken(domain: string): Promise<string | undefined> {
 	return attempt(0);
 }
 async function ghSource(options: DetectOptions): Promise<CopilotCredential[]> {
-	const domain = options.domain ?? "github.com";
+	const domain = ghHost(options);
+	// `gh auth token` answers with GH_TOKEN or GITHUB_TOKEN before its own login. A variable that `envSource` leaves out, or of another host, must not come back this way.
+	const env = { ...options.env ?? process.env };
+	for (const name of TOKEN_VARIABLES) if (!allowedInGh(options, name)) delete env[name];
 	try {
-		const token = await (options.ghToken ?? runGhToken)(domain);
+		const token = await (options.ghToken ?? runGhToken)(domain, env);
 		return token && isGitHubToken(token) ? [{ source: "gh", token: token.trim(), domain, detail: "gh auth token" }] : [];
 	} catch { return []; }
 }

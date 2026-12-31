@@ -17,8 +17,8 @@ In remote mode the sessions are stored on another computer; see [Remote mode](#r
 
 ## Splice reviews
 
-For a blind design review, follow [Splice]({{REPOSITORY}}/docs/feedback.md#splice-one-review-for-several-designs).
-For several builders, use [the renderer queue]({{REPOSITORY}}/docs/feedback.md#the-renderer-queue). It holds the plan, the folder and the stop reasons.
+For a blind design review, follow [Splice]({{REPOSITORY}}/docs/splice.md).
+For several builders, use [the renderer queue]({{REPOSITORY}}/docs/splice.md#the-renderer-queue). It holds the plan, the folder and the stop reasons.
 
 1. The coordinator writes `plan.json` in a new queue folder. Give each builder its name, its two folders and the builder rules below.
 2. The renderer runs one command in the background and reads its JSON lines:
@@ -60,7 +60,7 @@ Write detailed, deterministic instructions so the runner acts as a fast renderer
 1. Render each required HTML `preview` or Option 1 `overview` as a small, self-contained HTML document:
    - Inline `<style>`, inline `<svg>`, and `data:` images only.
    - No `<script>`, no external links/fonts/images, no forms (the sandboxed iframe blocks scripts and network).
-   - Keep concept overviews compact (clear visual diagram or annotated layout box, readable on a light neutral surface). The page frame starts 480 px high for an `overview` and 640 px for a `preview`.
+   - Keep concept overviews compact (clear visual diagram or annotated layout box, readable on a light neutral surface). The page sizes the frame: a `preview` fills the free height of its tile, and an `overview` takes the height of its document, from 160 to 1200 px.
    - To start one frame at another height, put `"height"` (whole pixels, 160 to 1200) in that `preview` or `overview` object, beside `format` and `content`.
    - To show a whole HTML `component` preview with no scroll inside its frame, put `"fit": "content"` in that `preview` object in place of `"height"`.
 2. Write the session JSON file. For a relay, include only the first version. Run:

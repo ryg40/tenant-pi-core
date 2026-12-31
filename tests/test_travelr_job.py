@@ -22,6 +22,7 @@ import travelr_job  # noqa: E402
 # The harnesses of the edition of this tree: a job test of another harness does not run in it.
 EDITION = edition.harnesses()
 SERVR = ROOT / 'packages/servr/skills/servr/scripts/servr'
+ARTIFACTR = ROOT / 'packages/servr/skills/artifactr/scripts/artifactr'
 
 FAKE_SSH = """#!/bin/sh
 echo call >> "$FAKE_SSH_LOG"
@@ -68,6 +69,114 @@ class DummiesReportTests(unittest.TestCase):
             with self.subTest(case['name']):
                 found = travelr_job.extract_dummies_report(case['text']) is not None
                 self.assertEqual(case['class'] == 'report', found)
+
+
+class ProjectScopeTests(unittest.TestCase):
+    """Only the sessions of this project are chosen: the excerpts go to a model provider under its name."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix='travelr-scope-test-')
+        self.addCleanup(temp.cleanup)
+        self.base = Path(os.path.realpath(temp.name))
+        self.home = self.base / 'home'
+        self.demo = self.base / 'demo'
+        self.wt = self.base / 'trees' / 'demo-topic'
+        self.neighbours = (self.base / 'demo-private', self.base / 'trees' / 'demo-topic-private')
+        for folder in (self.demo / 'sub', self.wt.parent, *self.neighbours):
+            folder.mkdir(parents=True)
+        identity = ('-c', 'user.name=test', '-c', 'user.email=test@example.invalid')
+        for words in (('init', '-q'), (*identity, 'commit', '-q', '--allow-empty', '-m', 'first'),
+                      ('worktree', 'add', '-q', str(self.wt), '-b', 'topic')):
+            subprocess.run(['git', *words], cwd=self.demo, check=True, capture_output=True)
+        env = {'HOME': str(self.home), 'PI_CODING_AGENT_DIR': str(self.home / '.pi' / 'agent')}
+        patch = mock.patch.dict(os.environ, env)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def chosen(self, harness, cwd):
+        main_root, _name, has_git, worktrees = travelr_job.resolve_repo(str(cwd))
+        return {sid for _mtime, _path, sid in
+                travelr_job.find_candidate_transcripts(harness, str(cwd), main_root, has_git, worktrees)}
+
+    def check(self, harness, expected):
+        for cwd in (self.demo, self.demo / 'sub', self.wt):
+            with self.subTest(harness=harness, cwd=cwd.name):
+                self.assertEqual(expected, self.chosen(harness, cwd))
+
+    def test_pi_takes_no_session_of_a_neighbour(self):
+        profiles = (self.home / '.pi' / 'agent', self.home / '.pi' / 'profiles' / 'other')
+
+        def session(profile, folder, sid, cwd):
+            path = profile / 'sessions' / _pi_dir_name(folder) / f'x_{sid}.jsonl'
+            header = {'type': 'session', 'id': sid}
+            _write_jsonl(path, [{**header, 'cwd': str(cwd)} if cwd else header])
+            _set_old_mtime(path)
+
+        for number, profile in enumerate(profiles):
+            session(profile, self.demo, f'main-{number}', self.demo)
+            session(profile, self.demo / 'sub', f'sub-{number}', self.demo / 'sub')
+            session(profile, self.wt, f'wt-{number}', self.wt)
+            for neighbour in self.neighbours:
+                session(profile, neighbour, f'{neighbour.name}-{number}', neighbour)
+        # The same folder name as demo/private, and a session that names no folder.
+        session(profiles[0], self.demo / 'private', 'same-name', self.base / 'demo-private')
+        session(profiles[0], self.demo, 'no-cwd', None)
+        self.check('pi', {f'{kind}-{number}' for kind in ('main', 'sub', 'wt') for number in (0, 1)})
+
+    def test_only_git_says_which_repository_a_folder_belongs_to(self):
+        # Defect: the path decided, so another repository below the checkout, or in the old place of a worktree, and
+        # a gone folder behind a link to the outside counted as this project.
+        nested = self.demo / 'nested'
+        subprocess.run(['git', 'worktree', 'remove', str(self.wt)], cwd=self.demo, check=True, capture_output=True)
+        for other in (nested, self.wt):
+            subprocess.run(['git', 'init', '-q', str(other)], check=True, capture_output=True)
+        # Git still lists the old place as a worktree of demo.
+        subprocess.run(['git', 'worktree', 'add', '-q', '-f', str(self.base / 'moved'), 'topic'], cwd=self.demo,
+                       check=True, capture_output=True)
+        (self.demo / '.git' / 'worktrees' / 'moved' / 'gitdir').write_text(f'{self.wt}/.git\n', encoding='utf-8')
+        self.assertIn(str(self.wt), travelr_job.resolve_repo(str(self.demo))[3])
+        (self.demo / 'alias').symlink_to(self.neighbours[0])
+        folders = {'gone': self.demo / 'gone' / 'sub', 'nested': nested, 'replaced': self.wt,
+                   'behind-link': self.demo / 'alias' / 'gone', 'not-a-path': f'{self.demo}/x\0y'}
+        for sid, cwd in folders.items():
+            path = self.home / '.pi' / 'agent' / 'sessions' / _pi_dir_name(self.demo) / f'x_{sid}.jsonl'
+            _write_jsonl(path, [{'type': 'session', 'id': sid, 'cwd': str(cwd)}])
+            _set_old_mtime(path)
+        self.assertEqual({'gone'}, self.chosen('pi', self.demo))
+
+    @unittest.skipUnless('claude' in EDITION, 'this edition has no Claude Code')
+    def test_claude_takes_no_session_of_a_project_with_the_same_folder_name(self):
+        # Claude Code writes `/` and `.` as `-`: both folders of the pair have one session folder.
+        other = self.base / 'trees-demo-topic'
+        other.mkdir()
+        self.assertEqual(_claude_dir_name(self.wt), _claude_dir_name(other))
+        for sid, cwd in (('own', self.wt), ('other', other), ('none', None)):
+            path = self.home / '.claude' / 'projects' / _claude_dir_name(self.wt) / f'{sid}.jsonl'
+            # A `cd` of the session changes the later `cwd`; the first one names the start folder.
+            _write_jsonl(path, [{'type': 'mode'}, *([{'type': 'user', 'cwd': str(cwd)},
+                                                     {'type': 'user', 'cwd': str(self.wt)}] if cwd else [])])
+            _set_old_mtime(path)
+        self.check('claude', {'own'})
+
+    def test_without_git_only_the_start_folder_counts(self):
+        # Defect: a start in a folder above other projects, for example the home folder, took all of them.
+        above = self.base / 'above'
+        for sid, cwd in (('own', above), ('inside', above / 'project')):
+            cwd.mkdir()
+            path = self.home / '.pi' / 'agent' / 'sessions' / _pi_dir_name(cwd) / f'x_{sid}.jsonl'
+            _write_jsonl(path, [{'type': 'session', 'id': sid, 'cwd': str(cwd)}])
+            _set_old_mtime(path)
+        self.assertEqual({'own'}, self.chosen('pi', above))
+        if 'agy' in EDITION:
+            root = self.home / '.gemini' / 'antigravity-cli'
+            _write_jsonl(root / 'history.jsonl', [{'conversationId': 'own', 'workspace': str(above)},
+                                                  {'conversationId': 'inside', 'workspace': str(above / 'project')}])
+            for sid in ('own', 'inside', 'none'):
+                path = root / 'brain' / sid / '.system_generated' / 'logs' / 'transcript.jsonl'
+                _write_jsonl(path, [{'type': 'USER_INPUT'}])
+                _set_old_mtime(path)
+            with self.subTest(harness='agy'):
+                self.assertEqual({'own'}, self.chosen('agy', above))
 
 
 class TravelrJobTests(unittest.TestCase):
@@ -174,7 +283,7 @@ class TravelrJobTests(unittest.TestCase):
         path = sess_dir / 'claude-coord-1.jsonl'
         rows = [
             {
-                'type': 'user', 'isSidechain': False, 'sessionId': 'claude-coord-1',
+                'type': 'user', 'isSidechain': False, 'sessionId': 'claude-coord-1', 'cwd': str(self.repo),
                 'timestamp': _iso(now - timedelta(minutes=4)),
                 'message': {'role': 'user', 'content': 'Please review the queue layout.'},
             },
@@ -336,6 +445,7 @@ class TravelrJobTests(unittest.TestCase):
                    'harness': harness, 'createdAt': now_iso}
             files[harness] = outbox / f'{travelr_job.job_name(job["sessionKey"])}.json'
             files[harness].write_text(json.dumps(job) + '\n', encoding='utf-8')
+            files[harness].with_suffix('.remote').write_text('remote-host\n', encoding='utf-8')
         saved = {harness: path.read_bytes() for harness, path in files.items()}
         sent = self.base / 'sent'
         fake_ssh = self.base / 'fake-ssh-record'
@@ -355,6 +465,47 @@ class TravelrJobTests(unittest.TestCase):
                 self.assertFalse(files[harness].exists())
                 self.assertEqual(saved[harness], (rejected / files[harness].name).read_bytes())
                 self.assertTrue((rejected / f'{files[harness].stem}.reason.txt').read_text(encoding='utf-8').strip())
+
+    def test_waiting_job_goes_only_to_the_computer_it_was_made_for(self):
+        # Defect: after a change of `remote`, the excerpts that waited for host A went to host B.
+        self.write_pi_session('dest-sess-1', ['Check the destination.', 'Queue this session.'])
+        sent = self.base / 'sent-to'
+        fake_ssh = self.base / 'fake-ssh-dest'
+        # Records the host, the word after `--`, and gives the exit code of the test.
+        fake_ssh.write_text('#!/bin/sh\nwhile [ "$1" != "--" ]; do shift; done\ncat >/dev/null\n'
+                            f'echo "$2" >> {shlex.quote(str(sent))}\nexit "$FAKE_SSH_EXIT"\n', encoding='utf-8')
+        fake_ssh.chmod(0o755)
+        outbox = self.travelr_dir / 'outbox'
+
+        def job_run(host, code):
+            sent.write_text('', encoding='utf-8')
+            setup = subprocess.run([str(ARTIFACTR), 'setup', '--remote', host], capture_output=True, env=self.env,
+                                   timeout=60)
+            self.assertEqual(0, setup.returncode, setup.stderr.decode('utf-8', 'replace'))
+            done = self.run_servr('travelr', 'job', '--harness', 'pi', '--cwd', str(self.repo), extra_env={
+                'SERVR_SSH_COMMAND': shlex.quote(str(fake_ssh)), 'FAKE_SSH_EXIT': code})
+            self.assertEqual(0, done.returncode, done.stderr.decode('utf-8', 'replace'))
+            return sent.read_text(encoding='utf-8').split()
+
+        self.assertEqual(['host-a'], job_run('host-a', '255'))
+        waiting = {path.name: path.read_bytes() for path in outbox.glob('*.json')}
+        self.assertTrue(waiting)
+        # A job of an earlier version has no recorded computer.
+        old = outbox / 'old-job.json'
+        old_bytes = next(iter(waiting.values()))
+        old.write_bytes(old_bytes)
+        # A stop before the `seen` mark: the next run finds the same session again, now with another `remote`.
+        for mark in (self.travelr_dir / 'seen').iterdir():
+            mark.unlink()
+        # A record that cannot be read stops no other job.
+        (outbox / 'bad-record.json').write_bytes(old_bytes)
+        (outbox / 'bad-record.remote').mkdir()
+        self.assertEqual([], job_run('host-b', '0'))
+        (outbox / 'bad-record.json').unlink()
+        self.assertEqual({**waiting, old.name: old_bytes},
+                         {path.name: path.read_bytes() for path in outbox.glob('*.json')})
+        self.assertEqual(['host-a'], job_run('host-a', '0'))
+        self.assertEqual([old], list(outbox.glob('*.json')))
 
     def test_put_rejects_event_text_over_300_chars(self):
         now_iso = _iso(datetime.now(timezone.utc))
@@ -393,6 +544,7 @@ class TravelrJobTests(unittest.TestCase):
         outbox_file = outbox / f'{travelr_job.job_name(job["sessionKey"])}.json'
         outbox_file.write_text(json.dumps(job) + '\n', encoding='utf-8')
         outbox_file.chmod(0o600)
+        outbox_file.with_suffix('.remote').write_text('remote-host\n', encoding='utf-8')
 
         fake_ssh = self.base / 'fake-ssh-exit'
         fake_ssh.write_text('#!/bin/sh\nexit "${FAKE_SSH_EXIT:-2}"\n', encoding='utf-8')

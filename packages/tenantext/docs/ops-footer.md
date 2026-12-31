@@ -1,67 +1,91 @@
 # Operations footer
 
-The operations footer replaces Pi's footer with stable status rows. It reads local session data and optional status sources without model calls.
+The operations footer shows the state of your Pi session in a few rows below the editor: the model, the folder, the context, the quotas and the services. The kit loads it, and it makes no model call. [Change the footer](ops-footer-settings.md) has the commands and the settings, and tells how to hide a row.
 
-## Rows and priorities
+This is a session at 120 columns, without color:
 
-The footer is visual first. The prompt editor comes first. Below it sit the model row, the directory row, one full-width color bar, and quiet text rows. Each row appears only when it has something to say. This is layout v4, the default. No row sits above the editor. `/ops-footer layout v3` restores the earlier composition with the directory row and the bar above the editor.
+```text
+example-provider/example-model · high                                                          ↑72.5k ↓5.8k R228k $0.478
+demo main · pwd /home/you/git/demo                                                                            idle · 27m
+▓▓▓▓▓▓as▓▓▓▓▓▓▓▓▓▓▓▓tools▓▓▓▓▓▓▓··················free··················│·················│···············72.5k/272k 27%
+Codex1 [7d 80%] ↺ 6d 22h · Codex2 [7d 60%] ↺ 5d 7h  ◂ routed                    OpenViking ✓ connected · idle · synced 3
+                                                 LLM Wiki · active · example-provider/example-model · suggest wiki_retro
+```
 
-All rows are the Pi footer below the editor. Layout v4 sets no widget. In layout v3 the directory row and the bar are a Pi widget above the editor (`ops-footer-top`), and the model row is the first row below the editor.
+The first three rows are always there from 40 columns up. Each other row shows only when it has something to say:
 
-| Row | Content | Present |
-| --- | --- | --- |
-| 1 Prompt editor | Pi's editor | Always |
-| 2 Model | `example-provider/example-model · high` on the left: provider muted, model in text weight, thinking level bold. Usage and costs stay on the right | From 40 columns |
-| 3 Location and repository | Directory name, branch, original `pwd`, changed `cwd`, and Git facts on the left. Right: agent state, `queued`, duration, session name, `@host`, and the `/ops-footer report` hint (on a narrow row its short cue `report`) | From 40 columns |
-| 4 Context bar | Proportional `sys`, `prompt`, `assistant`, `think`, `tools`, and `free` blocks; threshold markers; totals inside the bar | Always |
-| 5 and later: Quota | One row per provider family: all Codex accounts (`Codex1 · Codex2 · ...`) on one row, then one row for each Claude account, then `Copilot`, `Google` and `OpenRouter` (see [Quota rows](#quota-rows)). A Copilot-only machine has one Copilot row | When quotas exist and the row budget permits |
-| Right of the quota rows: Memory | OpenViking connectivity and activity; LLM Wiki status, assigned model, and manual capture advice below it; OpenKnowledge (okknow) state and activity below that; the servr state below OpenKnowledge. In layout v3 this place is directly below the costs | When an integration is present or the `servr` CLI reports a state |
-| Last: Services and alerts | Failed or stale services, MCP problems, pending prompts, blocked work, reviews, deployments, flagged output, footer conflict | When it has content |
+1. [The model](#the-model-row)
+2. [The folder and the agent](#the-directory-row)
+3. [The context bar](#context-bar)
+4. [The quotas](#quota-rows), one row for each provider, with [the memory services](#memory-status-stack) at the right
+5. [The services and alerts](#services-row)
 
-A healthy session with two Codex accounts shows four rows below the editor at 138 columns: model, directory, bar, and one Codex row with `Codex1` and `Codex2`. Below 40 columns the footer shows one compact row and then the bar. Below 20 columns it shows the bar only.
+To see also what the rows hide, run `/ops-footer report`. It leaves out the 5-hour limits.
 
-Layout v3 holds the same rows with the same text. Its order is: directory row, bar, prompt editor, model row, then the quota, memory, and services rows.
+## The model row
 
-### Information hierarchy
-
-| Priority | State | Treatment |
-| --- | --- | --- |
-| 1 | Input request, model failure, blocked work, failed service | Bright error or warning text with a glyph: `⌨ input needed`, `✗ model error`, `⛔ 1 blocked`, `OV ✗ unavailable` |
-| 2 | Thinking level | Bold: `warning` for `high` and `xhigh`, `accent` otherwise. The most distinct element, because the level drives spend and quality |
-| 3 | Context pressure and quota pressure | Stage word and tinted free block inside the bar; amber or red quota chips with `⚠` or `✗` |
-| 4 | Repository changes, divergence, multiple worktrees | Accent words: `2 staged · 4 modified · 1 untracked · ahead 3 · behind 2 · 3 worktrees` |
-| 5 | Model name | Text weight, provider prefix muted; `working` and `compacting` in accent; `idle` dim; branch and chips muted |
-| 6 | Healthy services, tool counts, host, session, diagnostics | Hidden, except the memory stack. `/ops-footer report` retains them |
-
-### Context bar
-
-The shared context service owns all estimates, thresholds, and the stage. The footer reads `state()` and draws; it computes no percentage of its own.
-
-| Element | Meaning |
+| Sign | Meaning |
 | --- | --- |
-| Colored blocks | Share of the model window per source in one muted, even-luminance family (frost sys, sage prompt, blue assistant, lavender think, sand tools); saturated amber and red belong only to stages and alerts. The first cell of each block is one step lighter. Labels use the longest form that fits the block: `assistant`, `as`, or none |
-| Dark free block | Remaining window in deep slate. Three slightly lighter bands begin at 60%, 75%, and 90%; inside a band every other cell is a faint step lighter |
-| `▏` markers | The 60%, 75%, and 90% thresholds. Inside a used block the marker is dark; the crossed threshold stays visible |
-| Right-aligned totals | `72.5k/272k 27%` in muted text. `PLAN 62%`, `WARN 78%`, or `CRIT 91%` replace the quiet form and tint the free block |
-| `sys!` | The system prompt estimate reached the warning threshold. ` · sys 20.8k!` follows the totals when space permits |
+| `example-provider/example-model` | The provider and the model. The provider shows from 80 columns up |
+| `high` | The thinking level, in bold. `high` and `xhigh` have the warning color. `off` does not show |
+| `↑72.5k ↓5.8k R228k $0.478` | Tokens sent, tokens received, tokens read from the cache, and the reported cost of this session, which is not the bill of a subscription. They show from 120 columns up, without the zero values |
 
-The bar has no text legend. Guidance text stays in `/ops-footer report` and `/context-meter report`.
+## The directory row
 
-### Alerts
+| Sign | Meaning | Shows |
+| --- | --- | --- |
+| `demo main` | The repository and the branch | In a Git repository |
+| `2 staged · 4 modified · 1 untracked` | Changed files | When the number is not zero |
+| `ahead 3 · behind 2` | Commits that the branch and its remote branch do not share | When the number is not zero |
+| `3 worktrees` | The worktrees of this repository | With more than one |
+| `git ✗` | Git failed or took too long. The last good values stay | After a failure |
+| `pwd <path>` | The folder in which Pi started | Always |
+| `cwd ./sub/path` | The folder now, from the root of the repository or from `~` | When it is another one |
+| `next: compact 0.99` | Advice of the [next-move chip](context-meter.md#next-move-chip) | When you set it up |
+| `idle`, `working`, `compacting` | What the agent does | Always |
+| `⌨ input needed` | Pi waits for your answer | In place of the state |
+| `✗ model error` | The last model request failed | In place of the state |
+| `queued` | Messages wait for the end of the turn | When there are any |
+| `27m` | The age of the session | After the first minute |
+| The session name | The name that you gave | When there is one |
+| `@<host>` | The computer | In an SSH session |
+| `/ops-footer report`, or `report` on a narrow row | Run this command to see what did not fit | When a row or an alert did not fit |
 
-An alert appears only for actionable or threshold-crossed state. Steady healthy state has no `!N` counter, no `WARN` prefix, and no warning color.
+## Context bar
 
-| Rule | Behavior |
+The bar is as long as the context window of the model. The colored blocks are the parts in use, and the dark block is free.
+
+| Sign | Meaning |
 | --- | --- |
-| Placement | Inline, next to its group: agent state on the directory row, quota chips with their account, services on the last row. No row starts with an alert word |
-| Signal | A word or glyph always accompanies the color: `✗`, `⚠`, `⏳`, `⛔`, `⌨` |
-| Decay | An unchanged alert paints in the muted color after ten minutes. Its glyph and word remain |
-| Row budget | `maximumRows` counts all rows (in layout v3: the rows above and below the editor). Model, location, and bar rows stay. Alert rows keep priority, followed by memory rows, then quiet quota rows; kept rows stay in display order. A `no login` account drops before other accounts, and the last quota row shows `+N` for dropped accounts. A dropped alert, memory row, or quota displaced by memory adds `/ops-footer report` to the directory row. So do dropped accounts that no `+N` counts on the rows, an alert that the form of a shown account leaves out, and a route error that no row shows. On a narrow directory row the hint has the short cue `report` |
+| `sys`, `prompt`, `assistant`, `think`, `tools` | The system prompt, your messages, the replies, the thinking and the tool results. A small block has a short label or none |
+| `free` | The space that is left |
+| `▏` (`│` without color) | The marks at 60%, 75% and 90% |
+| `72.5k/272k 27%` | The tokens in use, the window, and the share in use |
+| `PLAN`, `WARN`, `CRIT` | The context passed 60%, 75% or 90%. The free block changes its color. [The context meter](context-meter.md#display) says what to do at each stage |
+| `sys!`, `sys 20.8k!` | The system prompt reached [its warning size](context-meter.md#settings) |
+| `◆` | The point at which the kit orders this coordinator to hand off |
 
-### Quota rows
+[The context meter](context-meter.md) counts these values and sets the thresholds. The report of the footer adds advice.
 
-Each provider family has one row, except Claude: all Codex accounts on one row, then one row for each Claude account, then one row each for `Copilot`, `Google` and `OpenRouter`.
-The families keep the identity order below. On a row with two or more accounts, the accounts stand in identity order with ` · ` between them:
+### The handoff point
+
+A coordinator is the agent session that plans the work and starts other agents. In a coordinator terminal of the Herdr app with [a context limit](../../../docs/guides/goal.md#the-context-limit-of-a-coordinator), the bar marks that limit with `◆`. At the limit, the kit orders the coordinator to hand its work to a new session. [The handoff row](../../../docs/guides/goal.md#the-handoff-row) shows the same limit as a number.
+
+```text
+▓prompt▓▓▓▓▓assistant▓▓▓▓▓·····◆·handoff 315k·····free······│··············│···········265k/1.0M 27%
+```
+
+- The mark is blue in the free block and dark in a used block. Its label, `handoff 315k` or `315k`, shows only in the free block and only when it fits.
+- `◆` replaces a threshold mark at the same place. On a narrow bar, the totals can cover it.
+- There is no mark in another session, without a limit, with an unknown window or use, or with a limit as large as the window or larger. The mark has no setting.
+
+The mark does not prove that the order comes. Each program has its own condition:
+
+- **Pi.** The extension `goal` reads the limit, gives it to the bar and gives the order. Without `goal`, there is no row, no mark and no order.
+
+## Quota rows
+
+A chip shows how much of a limit is **left**, not how much you used. `↺` is the time until the limit renews.
 
 ```text
 Codex1   [7d 80%] ↺ 6d 5h  end 10-05 · Codex2 [7d 60%] ↺ 5d 5h  ◂ routed · Codex3 [7d 45%] ↺ 2d 5h
@@ -70,513 +94,139 @@ Copilot  [premium 83%] ↺ 8d 17h
 Google   [month 99.9%] ↺ 15d 6h
 ```
 
-Each account keeps its label, its chips, its resets, its period end and its marks (`no login`, `✗ error`, `*`, `◂ routed`). An account without windows and without an error takes no place, except a configured Codex account that has no login.
-
-The first account of each row pads its label to one width, and pads a relative reset before a later chip to one width. So the first chips line up in a column across rows. When the padded form does not fit, the account drops the padding before it drops a reset.
-
-A shared row that is wider than the terminal continues on the next row. The row breaks only between two accounts, so no chip is cut. Each account has the form that it has alone on a row of that width: a break never makes the form of an account shorter. Only the period end changes: on a row with two or more accounts it has its short form, see [Subscription period end](#subscription-period-end). A new family always starts a new row.
-
-Accounts appear in identity order: Codex accounts (`Codex1`, then `Codex2`, then later Codex accounts), then Claude accounts, then `Copilot` (short form `CP`), then `Google`, then `OpenRouter` (short form `OR`).
-The Claude account is `Claude` (short form `CL`).
-An account appears only when this machine has it: a Codex account needs a `tokenFile` or a stored login, a Claude account needs an Anthropic login that gives a reading, Copilot needs a credential the usage endpoint accepts, Google needs a Pi `google-ai-ultra` login, and OpenRouter needs an API key with a budget limit (see [OpenRouter money left](#openrouter-money-left)).
-Severity, remaining quota, reset time, route, and refresh order never reorder accounts. Every window of an account follows its name.
-
-| Chip | Fill | Text |
+| Chip | Color | Meaning |
 | --- | --- | --- |
-| Normal | Calm teal, width equals remaining percent | `7d 80%` |
-| Low, 25% or less | Amber | `⚠ 7d 20%` |
-| Exhausted, 10% or less | Red, bright text | `✗ 7d 2%` |
-| Unavailable | Dim, full width | `7d n/a` |
+| `7d 80%` | Teal, as wide as the part that is left | 80% of the 7-day limit is left |
+| `⚠ 7d 20%` | Amber | 25% or less is left |
+| `✗ 7d 2%` | Red | 10% or less is left. [Use another account](accounts.md#when-an-account-is-at-its-limit) |
+| `7d n/a` | Dim | The provider gave no number for this limit |
 
-Without color, chips render as `[7d 80%]`.
+Without color, a chip is in square brackets. The word before the percent is the limit: `7d` for seven days, `month` or `week`, a model name such as `fable`, or the Copilot limits `premium`, `chat` and `compl`. The footer shows no 5-hour limits.
 
-A configured Codex account that has no login shows its label and `no login` in the dim style: `Codex3  no login`. It keeps its place in the identity order. It raises no alert and it does not change the state of the quota group. Two cases count as no login. In the first case, the `tokenFile` of the account exists, but its `access_token` or `account_id` is empty or null. In the second case, the account is in `codex-accounts/settings.json`, it has no `tokenFile`, and Pi has no stored login for it. An expired token is not this case: it keeps the last good reading and then shows an error chip. With no settings file, an account with no credential stays hidden.
+| Mark | Meaning |
+| --- | --- |
+| `stale` | The reading is old, because no new one came. See [when a reading is old](#when-a-reading-is-old) |
+| `no login` | You listed this Codex account, but it has no login. [Sign in](accounts.md#sign-in-to-an-account) |
+| `✗ error` | The meter could not read the account and has no good reading |
+| `◂ routed` | This Codex account answered the last request that went through [the quota router](codex-routing.md#local-status). Not verified with a live request |
+| `route ✗` | The gateway reports a routing failure |
+| `end 10-05`, `period end 2026-11-05 (cached)` | [The end of the subscription period](#subscription-period-end) |
+| `+2` | Two more accounts did not fit. `/ops-footer report` names them |
 
-#### Subscription period end
+### When a reading is old
 
-A Codex account with a `tokenFile` can show its saved subscription period end after its chips: `period end 2026-11-05 (cached)`. The period end is the saved active-until time of the login. It is not a billing date: a billing date is the next charge that an authoritative billing source confirms, and the footer has no such source. The date is cached evidence only. It does not show that the login works, that the subscription renews, or that a charge follows.
+- **Codex, Claude and Copilot** show `stale` when no new reading came for two polls and 33 seconds, or for the longer time that the meter sets. With the default settings, that is 153 seconds for Codex, 10 minutes for Copilot and 2 hours for Claude.
+- **Google** shows its age from five minutes on, for example `99.9% (7m old)`. After an error or after the reset time it shows `unknown`.
+- **OpenRouter** shows `stale` after 15 minutes, or later with a large `healthPollSeconds`.
+
+`stale` stands once for all accounts, [not always after the old one](ops-footer-maintenance.md#codex). `/ops-footer report` has one time for each provider, from the reading that goes stale first. An `unknown` Codex account can show an earlier reading.
+
+### Which accounts show, and in which order
+
+The order is fixed: Codex, Claude, Copilot, Google, OpenRouter. A low quota or a reset changes no place.
+All accounts of a provider share one row, which breaks only between two accounts.
+
+| Account | Shows when | More |
+| --- | --- | --- |
+| `Codex1`, `Codex2`, ... | It has a login, a `tokenFile`, or a line in your settings file | [Codex accounts](codex-accounts.md#what-the-footer-shows) |
+| `Claude` | An Anthropic login gives a reading | [Anthropic usage](anthropic-usage.md) |
+| `Copilot` | Pi is set up for Copilot, and GitHub accepts a login of this computer | [Copilot usage](copilot-usage.md) |
+| `Google` | Pi has a `google-ai-ultra` login | [Google AI Ultra usage](google-ultra-usage.md) |
+| `OpenRouter` | An API key with a budget limit exists | [OpenRouter](#openrouter-money-left) |
+
+An account without a limit and without an error takes no place.
+
+### OpenRouter money left
+
+The chip shows dollars, for example `left $18.18`. It is full at $25 or more, amber at $6.25 or less, and red at $2.50 or less. A text after it names the source: `left of the balance`, or `left of the key limit` when the limit of the key leaves less than the balance or when OpenRouter gave no balance. A limit chip has the name of its period, `month`, `week`, `24h` or `total`.
+
+The footer uses `OPENROUTER_API_KEY`, else the key of the provider `openrouter` in Pi. A key without a limit, or with a limit of $0, gives no row, and the report says why.
+
+### Subscription period end
+
+A Codex account that [reads its login from a file](codex-accounts.md#read-the-logins-of-a-gateway) can show the end of its paid period, as the login file has it. It is no billing date. It does not prove that the login works, that the subscription renews, or that you will pay.
 
 | Text | Meaning |
 | --- | --- |
-| `(cached)` | The provider checked the subscription less than 24 hours ago |
-| `(cached, stale)` | The provider check is more than 24 hours old, or its time is unknown |
-| `(cached, past)` | The period end is at or before the current time. It is not an upcoming charge. The footer does not infer a cancellation, a failed payment, or a new period |
+| `(cached)`, or no word in the short form `end 10-05` | The provider checked the date less than 24 hours ago |
+| `stale` | That check is older, or its time is unknown |
+| `past` | The date is over. The footer does not guess what followed |
 
-The date is the calendar day in the zone of the setting `timeZone`, else in the system zone. A row that is too narrow first shortens the label to `end`, then drops the date before any relative reset. The qualifier always stays with the date, except `cached` on a shared row.
+The date disappears first on a narrow row. The report keeps it.
 
-On a row with two or more accounts, the period end has a short form: `end 10-05`, the month and the day with no year and no `cached`. A `stale` or `past` qualifier stays: `end 10-05 (stale)`, `end 09-12 (past)`. With this form, three Codex accounts that each show a weekly chip and a period end fit one row at about 120 columns, or at about 136 columns beside the memory stack. An account alone on its row keeps the full text, and `/ops-footer report` keeps the full date. The date never raises an alert, never changes the quota state, and takes no row of its own. A `no login` account shows no date. An account with a Pi login and no `tokenFile` has no supported source, so it shows no date. Without color, the date shows the same words.
+## Memory status stack
 
-The report keeps every date that a row drops, see [Detailed report](#detailed-report).
+From 100 columns up, these rows stand at the right of the quota rows when both fit. Else they get rows of their own.
 
-#### Row budget for quota rows
-
-`maximumRows` is the row budget. The location row, the bar and the model row always stay, so the other rows share `maximumRows` minus 3. The default is 8, so the three fixed rows leave five rows for the quota, memory and services rows. A family row counts as one row, also when it holds three accounts. A family row that continues on a next row counts one row for each line.
-This is not a limit on the accounts: a machine can have more accounts than rows, and the rules below choose the accounts that stay.
-
-When the quota rows do not fit, these rules apply:
-
-1. An account with an alert stays first. The Codex account that carries `route ✗` counts as an account with an alert.
-2. A `no login` account drops before an account that has a reading.
-3. Then the last accounts in identity order drop, until the rows of the other accounts fit. The accounts that stay keep the identity order.
-4. Quiet accounts also drop until the memory rows and a services alert row fit. An account with an alert does not drop for them.
-5. The last quota row that stays shows a dim `+N`. `N` is the count of accounts that are not shown. When no row shows `+N`, because no quota row stays or because the last account has its narrow form, the directory row shows `/ops-footer report`.
-6. An account that stays can have a form that leaves out one of its alerts: the narrow form keeps one window, and a short form leaves out `route ✗`. Then the directory row also shows `/ops-footer report`. So does a route error that no row shows.
-7. `/ops-footer report` adds one line: `Quota rows not shown: <labels>`, with the value of `maximumRows`.
-
-From 40 columns up, the directory row always shows the agent state. A Git alert keeps at least `git ✗`. The report hint keeps at least its short cue `report` in the warning color. Run `/ops-footer report` or `/ops-footer` with no argument to see the report.
-
-The width needed for the full hint depends on the agent state, the Git summary and the changed `cwd`. When no complete row fits, the footer shortens the path first, down to `pwd /h`. It tries the full hint, then the cue, with the changed `cwd`. If neither fits, it drops the `cwd` and tries the full hint again before the cue. Next it drops the Git summary (`git ✗ timeout` becomes `git ✗`), then the rest of the path.
-
-Example with `maximumRows` 5 and five accounts in three families (`Codex1`, `Codex2`, `Codex3` with no login, `Claude`, `Copilot`): two rows are left. The footer shows the row `Codex1 ... · Codex2 ...` and the row `Claude ... +2`. The report names `Codex3` and `Copilot`.
-
-A settings file that holds `maximumRows` keeps its value. The default applies only when the key is absent. Set `maximumRows` to 8 in `~/.pi/agent/ops-footer/settings.json` to allow five rows below the fixed rows.
-
-Reset times are never raw ISO text. Every window shows a relative reset, such as `↺ 2h 47m`, when the row fits. A far reset also shows only the relative time, for example `↺ 5d 7h`, with no date, weekday or time zone. This applies to every provider and every width. A row that is too narrow drops the resets of the normal windows first, then the resets of the low windows. The `/ops-footer report` keeps the full reset times.
-
-Each account picks its own form for the width of its row. Candidates run from full account names with resets to short names (`C1`, `CL2`), then one window. Narrow forms prefer an alert window. Usage on the location row never displaces a quota chip.
-
-`◂ routed` follows the account that served the last gateway response. The mark needs an account name in the account header of that response: `llm_provider-x-codex-account` through the gateway, or `X-Codex-Account` from a direct connection to the router. Only the quota router of the gateway sends it; the default gateway routes send none, so the mark does not show (see [Codex routing](codex-routing.md#local-status)). Not verified: the mark after a live request through the gateway and the router. `route ✗` marks routing failure and `stale` marks an expired snapshot. Both follow the routed account, else the last Codex account that has a login, else the last Codex account. With no Codex account on the rows, `stale` follows the last account. On a narrow row the short form of the Codex account (`C2 ...`) can leave out `route ✗`; then the directory row shows `/ops-footer report`. A quota reading expires at its lifetime, and not before two poll periods plus 33 seconds: the footer asks each source one time in a poll period, so one late or skipped poll shows no `stale`. The 33 seconds are 30 seconds for one fetch and a margin of 3 seconds. The Codex collection stops after 16 seconds, and a Claude or Copilot probe stops at its first request that times out (15 and 10 seconds). With the default `healthPollSeconds` of 60 the floor is 153 seconds. When the refresh stops, `stale` shows at the larger of the lifetime and the floor: 153 seconds after the last Codex reading with the default settings. Known limit: when the poll time of the Claude or Copilot source is equal to `healthPollSeconds`, a probe that takes over 33 seconds longer than the probe before it shows `stale` for some seconds. The Claude row and the Copilot row never carry the Codex route.
-When no Codex account is on the rows, for example because the row budget drops all of them, no row shows the route: `+N` counts the dropped accounts, and a route error adds `/ops-footer report`, or its cue `report`, to the directory row. The `route:` line of the report keeps the route. Routing with no selected account and no failure shows nothing.
-
-Whole rows move between layouts. Agent facts stay on the right of the directory row; usage and costs stay on the right of the model row.
-In layout v3, Pi keeps widgets above the editor in the order extensions add them. A widget that another extension adds later can sit between the bar and the editor. Layout v4 has no widget, so this does not apply.
-
-### Memory status stack
-
-OpenViking sits on the right of the first quota row, below the bar (in layout v3: below session costs). LLM Wiki sits directly below OpenViking. OpenKnowledge sits below LLM Wiki. Servr sits below OpenKnowledge.
-At 100 columns or more, these rows share space with the quota rows. Each quota row beside the stack keeps room for the shortest form of its memory row. Each memory row uses the longest form that fits beside its quota row.
-When a family row does not fit beside the stack, the quota rows give way first: the family row continues on the next row, between two accounts. The rows below the stack have the full width again.
-When these breaks make as many rows as the quota rows and the memory rows one below the other, the memory rows give way: they move below the quota rows, right-aligned, and the quota rows use the full width. The memory rows also give way when an account that shows on a full-width row does not fit beside the stack.
-The memory rows also give way when a quota row beside the stack shows fewer alerts than at the full width, or no `+N`: an account can take a narrower form there, which keeps fewer alert windows. They give way only when that costs no account, no memory row and no services alert row within `maximumRows`. Else the rows stay side by side and the directory row shows `/ops-footer report`.
-Side effect: a family row beside the stack leaves less room for its memory row, so the memory row can use a shorter form. For example, at 120 columns with three Codex accounts, OpenViking shows `OV ✓ connected` in place of `OpenViking ✓ connected · idle · synced 3` beside the Codex row. The family row stays whole. `/ops-footer report` keeps the full memory text.
-At narrower widths, memory gets separate right-aligned rows within `maximumRows`.
-
-| Signal | Meaning |
+| Sign | Meaning |
 | --- | --- |
-| `OpenViking ✓ connected` | The extension reports connectivity, or the configured health check succeeds |
-| `unavailable`, `warning`, `stale`, `unknown` | Failure, warning, expired evidence, or no connectivity evidence |
-| `search running`, `read returned`, `remember failed` | Observed tool execution; concurrent calls show a count |
-| `synced 3`, `pending 900/8.0k` | Validated counts from the published OpenViking status; session identifiers remain hidden |
-| `OpenViking ✗ extraction failing · 10% in 24h · 6 in a row` (narrow: `OV ✗ extraction`) | The hourly check of the package `memory-chain` found more than 2% failed memory extractions in 24 hours (at least 2), or 5 failures in a row |
-| `OpenViking ⚠ extraction waiting · 12 archives` | The check found archives that have no result after 2 hours. `extraction failing` comes first when both hold |
-| `OpenViking ⚠ extraction paused` | OpenViking pauses its extraction because its model fails. The count of archives that wait follows after 2 hours |
-| `OpenViking ⚠ extraction not checked` | The last hourly check could not read the store, or it is older than 2.5 hours. Without the check, the row shows no sign |
-| `LLM Wiki · active · example-provider/example-model` | Known wiki status and its published assigned model |
-| `model unknown` | No valid `llm-wiki-model` label; the footer does not guess the configuration |
-| `suggest wiki_retro` | Manual advice after a successful `write` or `edit`, or a wiki capture reminder |
-| `OpenKnowledge ✓ connected` (narrow: `OK ✓ connected`) | `okknow --json doctor` passed: the configured origin answered MCP with the credentials |
-| `OK ⚠ no credentials`, `OK ✗ unreachable`, `OK ✗ auth failed`, `OK ✗ error` | The `state` word of the doctor. No row when okknow has no origin or no CLI |
-| `OK · search running`, `exec returned` | Observed `mcp__okknow__*` calls and legacy `okknow_*` calls, direct or through the `mcp` proxy tool |
+| `OpenViking ✓ connected`, short `OV` | The extension or the health check found the server |
+| `OpenViking`, `✗ unavailable`, `⚠ warning`, `⚠ stale`, `? unknown` | It failed, it warns, the last check is too old, or nothing checked it |
+| `synced 3`, `pending 900/8.0k` | The counts of the OpenViking extension |
+| `✗ extraction failing · 10% in 24h · 6 in a row` | OpenViking loses memories: more than 2% of its extractions failed in 24 hours (at least 2), or 5 in a row. This sign comes before the next one |
+| `⚠ extraction waiting · 12 archives` | Archives have no result after 2 hours |
+| `⚠ extraction paused` | OpenViking paused its extraction because its model fails. After 2 hours, the count of waiting archives follows |
+| `⚠ extraction not checked` | The hourly check is older than 2.5 hours or could not read the store |
+| `LLM Wiki · active · <model>` | The wiki works, with the model that it uses. `model unknown` when the wiki names none |
+| `LLM Wiki ✗ blocked`, `✗ tool failed`, `⚠ stale`, `status unknown` | Its setup is blocked, a wiki tool failed in this turn, the last state is too old, or the wiki gave no state |
+| `suggest wiki_retro` | You changed files, or the wiki reminds you. When the work is worth a note, ask the agent to run `wiki_retro`. The footer never does it itself |
+| `OpenKnowledge ✓ connected`, short `OK` | Your OpenKnowledge server accepted the login |
+| `OK ⚠ no credentials`, `✗ unreachable`, `✗ auth failed`, `✗ error` | The answer of `okknow --json doctor` |
+| `search running`, `read returned`, `remember failed` | The last memory tool of the agent. `returned` means that the call ended, not that later work in the background is done |
 
-The OpenKnowledge row comes from the `okknow` CLI (on `PATH`, else `~/.local/bin/okknow`). The footer runs `okknow --json doctor` in the background at the external poll, at most once in 5 minutes, and stops a run after 30 seconds. It reads only the `state` word. The CLI sends the credentials only to its configured origin; the footer sends no request of its own and shows no origin or credential.
+The four extraction signs come from [the hourly check](../../memory-chain/docs/extraction-alarm.md). Without that check, no such sign shows. OpenKnowledge has no row when `okknow` or its server address is missing.
 
-#### Servr row
+### Servr row
 
-The row shows the state of servr, the server of the optional module `servr` (see [servr](../../../docs/guides/modules.md#servr)). Each form has a narrow form: `Servr ✓ running`, then `Srv ✓ running`.
+The row shows [servr](../../../docs/guides/servr.md), the local web server of the kit. Without the program `servr` there is no row.
 
-| Row | State word | Meaning |
-| --- | --- | --- |
-| `Servr ✓ local running` | `running` | The local server runs and answers |
-| `Servr ○ local stopped · /servr start` | `stopped` | No local server answers on the configured port |
-| `Servr ✗ error` | an unknown word, a bad JSON, a failed or stopped run | The footer cannot read the state |
-
-Source: the `servr` CLI, on `PATH`, else `~/.local/bin/servr`. The footer runs `servr --json status` in the background at the external poll, one run at a time, at most once a minute, and stops a run after 15 seconds. It reads only the `state` word and the `url`. The CLI sends the health request only to the local server on `127.0.0.1`; the footer sends no request of its own. With no CLI, no row appears.
-
-The row text is an OSC 8 terminal hyperlink to the `url` of the CLI, the index page of the server. The visible text shows no URL, no slug and no token. The footer accepts only an `http` or `https` URL without a user name or a password, and it gives no link when the URL holds a control character. The width count of the footer uses Pi's `visibleWidth`, which does not count the link sequences, so the other rows keep their layout. Without color (`NO_COLOR` or `TERM=dumb`) the row is plain text with no link.
-
-A shift-click on the row opens the `artifactr` page in a terminal that opens OSC 8 links; Sheprd is the terminal of this design. Herdr keeps the link of each cell, and it sends the links to its client only while its mouse capture is off. With the mouse capture on, Herdr removes the links of the frame and uses ctrl-click for its own link handling, so a shift-click gets no link from Herdr. The click only opens the page; it starts no server. With a stopped server, type `/servr start`. The setting `showServr` turns the row off, and the footer then runs no `servr` command.
-
-Not verified: the shift-click in Sheprd, the click in other terminals, and the click in a Herdr pane.
-
-#### Memory label states
-
-The aging rule is **clear failed activity on settle**.
-`agent_settled` calls `MemoryTracker.settle()`, which clears running calls and failed operation records for both memory sources.
-It keeps successful operation records and capture advice.
-A successful tracked operation replaces the last result for its source, so it clears that source's failure.
-It does not clear a failure from the other source.
-
-| State | Labels | Transition |
-| --- | --- | --- |
-| No operation | Published wiki status, or OpenViking connectivity with `idle` | A tool start shows running activity |
-| Running | `<operation> running`; concurrent calls add a count | The last running call ends with a returned or failed result |
-| Returned | `<operation> returned` | A tool start shows running activity; a later result replaces this result |
-| Failed | `<operation> failed`. For published `ok` or `unknown`, wiki shows `tool failed` instead of `active` or `status unknown`. `blocked`, `stale`, and `warning` keep their label. | A successful operation clears the failure; settle removes the failed record |
-| Settled after failure | Published status without the failed operation; OpenViking shows `idle` | A tool start shows running activity |
-
-Running activity hides the previous operation's failure label and alert, including compact and minimal labels.
-A failed call during concurrent activity stays hidden until no call runs for that source.
-A later successful completion replaces it.
-Published service errors, warnings, and stale status remain visible during running activity.
-A wiki operation failure never appears with `active`.
-The status and the action can state the same failure, such as `tool failed` and `search failed`.
-Settle removes the failed record rather than changing it to `returned`.
-Published status still controls service health; clearing activity does not prove connectivity.
-
-A successful `wiki_observe` or `wiki_retro` clears the capture suggestion. Failed captures keep it.
-The suggestion is a simple edit/reminder signal, not a judgment that the work contains a durable insight.
-Ask the agent to run `wiki_retro` when the work warrants it. The footer never starts wiki tasks.
-A session-model assignment follows the current session model. A configured assignment displays the published provider/model label.
-With wiki notices disabled, the extension may publish no model label; the footer then shows `model unknown`.
-`returned` means the tool call ended, not that detached indexing or synthesis completed.
-Automatic recall and detached work have no complete public activity protocol; the footer does not invent their running state.
-
-### Model and agent facts
-
-Model identity and thinking appear on the model row, the first row below the editor. The agent facts appear right-aligned on the directory row, the second row below the editor. In layout v3 the directory row is above the editor.
-
-
-| Fact | Shown when |
+| Sign | Meaning |
 | --- | --- |
-| `example-provider/example-model · high` | Always first. The provider prefix needs 80 columns; `off` thinking is hidden |
-| `idle`, `working`, `compacting`, `⌨ input needed`, `✗ model error` | Always, right-aligned |
-| `queued` | Pi reports pending messages |
-| `27m` | The session is at least an hour old |
-| Session name | The session has a name |
-| `@hostname` | `SSH_CONNECTION` is set |
+| `Servr ✓ local running` | The server answers |
+| `Servr ○ local stopped · /servr start` | No server answers. Type `/servr start` to start it |
+| `Servr ✗ error` | The footer could not read the state |
 
-### Repository and usage facts
+In a terminal that opens links, shift-click the row to open the page of the server. The click starts no server. With the mouse capture of Herdr on, the click does not work. Not verified: the click in the terminal Sheprd, in other terminals and in a Herdr pane.
 
-Repository facts appear on the directory row, below the model row. Usage and costs appear right-aligned on the model row, opposite the model. In layout v3 the repository facts are above the editor.
+## Services row
 
-
-| Fact | Shown when |
+| Sign | Meaning |
 | --- | --- |
-| `pwd /home/dev/tenantext` | The original directory where Pi opened. It stays visible without a repository |
-| `tenantext main` | A repository exists |
-| `2 staged`, `4 modified`, `1 untracked`, `ahead 3`, `behind 2` | The value is not zero |
-| `3 worktrees` | More than one worktree exists |
-| `cwd ./sub/path` | The current directory differs from the original directory. It shortens to the repository root or `~` |
-| `↑72.5k ↓5.8k R228k $0.478` | At 120 columns or more, right-aligned when space permits; zero values are hidden |
+| `OV ✗ unavailable`, `OK ⚠ stale` | The service failed, or its last check is too old |
+| `MCP 6/7 ✗ example-server`, `MCP 5/7 connecting` | An MCP server failed, or is not ready |
+| `⏳ 2 prompts`, `⛔ 1 blocked`, `⚠ 1 background`, `⚑ REVIEW`, `⚑ DEPLOY` | Work that an extension reports: open questions, blocked tasks, tasks in the background, a review or a deployment |
+| `guard 2 flagged` | [The startup guard](tenantext.md) flagged 2 prompts, runs or requests |
+| `⚠ footer conflict` | The package Powerline can also replace the footer. Turn one of them off |
+| `Wiki index building` | The wiki builds its index |
 
-### Services row
+Healthy services, tool counts and empty queues do not show. To see the healthy services too, [turn them on](ops-footer-settings.md#hide-or-show-a-row).
 
-| Group | Shown when |
+## Colors and old alerts
+
+Red means a failure or almost nothing left, amber a warning, and dim a quiet fact. Each alert also has a sign or a word, so you can read it without color. An alert that does not change for ten minutes turns gray, but it is still true.
+
+## Narrow terminals
+
+| Width in columns | What changes |
 | --- | --- |
-| `OV ✗ unavailable`, `OK ⚠ stale` | The service failed or its check expired |
-| `MCP 6/7 ✗ example-server`, `MCP 5/7 connecting` | A server failed or is missing |
-| `⏳ 2 prompts`, `⛔ 1 blocked`, `⚠ 1 background`, `⚑ REVIEW`, `⚑ DEPLOY` | The published count is not zero or the flag is set |
-| `guard 2 flagged` | The startup guard flagged 2 prompts, runs or requests |
-| `⚠ footer conflict` | Powerline may also own the footer |
-| `Wiki index building` | The index is building |
-| `OK ✓  OV ✓  MCP 7/7 ✓` | Only with `showHealthyServices` |
-| `Hermes · n/a` | Only with `showUnavailableOptionalSources` |
+| 80 to 119 | No tokens and no cost |
+| 40 to 79 | Also no provider name, and short account names such as `C1`, `CL` and `CP` where needed |
+| 20 to 39 | One row, for example `main · idle` and the alert signs, then the bar |
+| Below 20 | The bar only |
 
-Tool counts, status counts, zero queues, and passing guards never appear in the footer.
+A narrow row leaves out the reset times of normal limits first, then those of low limits, then normal limits. It cuts a long path.
 
-### Width behavior
+## Detailed report
 
-Each row builds candidates from verbose to terse and uses the first that fits. A very long directory path can be cut at narrow widths. The full paths remain in `/ops-footer report`.
+`/ops-footer report` shows tokens, cost, paths, the limits with their full reset times (no 5-hour limits), the tools and the services, and when most sources were read. It names the accounts that did not fit, and the reason for a missing OpenRouter row. It adds nothing to the session or to the context of the model.
 
-| Terminal width | Display behavior |
-| --- | --- |
-| At least 120 | Full labels, usage and cost when space permits, provider prefix; healthy with two Codex accounts is four rows below the editor (v3: two rows above the editor and two below) |
-| 80–119 | Provider prefix, full account names, no usage |
-| 40–79 | Model without provider, state, bar, location, short account names `C1`; one window per account when needed; family rows break between accounts; the report hint can shorten to `report` when space is tight |
-| 20–39 | One row, `main · idle` plus alert glyphs, then the bar (v3: the bar above the editor, the row below it) |
-| Below 20 | Bar only; stage and percent inside it |
-
-Each row stays within the exact width that Pi supplies. The renderer uses Pi's ANSI-aware width and truncation functions without word wrapping. Only a quota family row continues on a next row, and only between two accounts.
-
-Set `NO_COLOR` or `TERM=dumb` to disable color. Blocks use `▓`, free space uses `·`, markers use `│`, and chips use brackets.
-
-Layout v4 has the row texts of v3 in another order. Preview each layout with `node --experimental-strip-types scripts/footer-preview.ts --layout all` from the package directory.
-
-### Detailed report
-
-Use `/ops-footer report` for every value and source timestamp. The report keeps tokens, cache, cost, host, session, paths, worktrees, all windows with absolute resets, tool counts, status counts, routing, and freshness.
-
-The report has one period line for each configured Codex account:
+Each Codex account has a line for its period end. It always says `billing date not verified`:
 
 ```text
 Codex1 period end: 2026-11-05T12:00:00.000Z (local 2026-11-05 07:00 EST); state:cached; provider checked:2026-10-24T10:00:00.000Z (2h ago); source:token-file; collected:2026-10-24T12:00:00.000Z; billing date not verified
 Codex3 period end: unavailable; source:none (no login); billing date not verified
 ```
 
-The period end shows in UTC and in local time with the zone name. `provider checked` is the time of the provider's last check, the basis of the evidence age, or `age unknown` when the token has none. `collected` is only the time of the local read: a repeated read does not make old evidence look new. `state` is `cached`, `stale`, `past`, or the line says `unavailable`. Every line says `billing date not verified`.
+`provider checked` is the age of the information, or `age unknown`. `collected` is only the time at which Pi read the file.
 
-## Enable the extension
-
-1. Add `extensions/ops-footer/index.ts` as a Pi extension resource.
-   The checkout must include the shared `extensions/context-meter/service.ts` module.
-2. Disable other custom footer extensions.
-   Pi permits only one owner of `ctx.ui.setFooter()`.
-3. Reload Pi.
-   The footer announces ownership after the session starts.
-
-Only the selected entry point needs to load. The standalone context-meter entry point is optional.
-
-The Codex provider entry point is also optional. Without it, the footer still shows session, context, repository, and integration state.
-
-Warning: Powerline and this extension can replace each other's footer.
-
-Pi cannot return the previous custom footer factory. `/ops-footer off` restores Pi's default footer, not Powerline's footer.
-
-The extension checks supported command provenance and the known `powerline` status key for conflicts. Pi exposes no universal custom-footer ownership query.
-
-This extension does not replace Powerline's editor, stash, bash mode, welcome display, or queue storage.
-
-## Commands
-
-| Command | Result |
-| --- | --- |
-| `/ops-footer` | Shows the detailed local report |
-| `/ops-footer report` | Shows the same report |
-| `/ops-footer on` | Enables the footer and collectors for this session |
-| `/ops-footer off` | Restores the default footer and stops external collectors |
-| `/ops-footer refresh` | Refreshes enabled external collectors |
-| `/ops-footer settings` | Shows current settings without endpoint values; `/tenantext settings` opens the interactive editor |
-| `/ops-footer save` | Saves current display defaults |
-| `/ops-footer layout v4\|v3` | Switches the row composition for this session only: `v4` is the default with every row below the editor, `v3` puts the directory row and the bar above the editor. Another name, also the name of a removed layout, keeps the current layout |
-| `/ops-footer help` | Shows command help |
-
-Reports use local UI notifications. They do not create session entries or model context.
-
-## Settings
-
-The default file is `~/.pi/agent/ops-footer/settings.json`. `PI_CODING_AGENT_DIR` changes the directory for isolated profiles, as in Pi; a leading `~` expands to the home directory. Startup fills a missing or blank file with the edition defaults. The example shows the full edition. The core edition changes only `openrouterUsage` to `"off"`. It writes `settings.example.jsonc` beside it with commented option names and allowed values. Existing nonempty files and examples remain unchanged. The main settings file under `~/.pi/agent/tenantext/` follows the same rule.
-
-```json
-{
-  "enabled": true,
-  "placement": "belowEditor",
-  "minimumRows": 1,
-  "maximumRows": 8,
-  "healthPollSeconds": 60,
-  "healthTimeoutMs": 2000,
-  "gitCacheMs": 1000,
-  "gitIdlePollSeconds": 15,
-  "showHealthyServices": false,
-  "showUnavailableOptionalSources": false,
-  "showServr": true,
-  "openrouterUsage": "auto",
-  "healthUrls": {}
-}
-```
-
-`placement` describes the footer location below the editor. Layout v4, the default, puts every row there. Layout v3 also adds the directory and bar widget above the editor; the setting does not move it.
-
-`openrouterUsage` defaults to `"off"` in `tenant-pi-core` and `"auto"` in `tenant-pi`. The Pi footer uses this default.
-A saved value takes precedence, even if an earlier version wrote it. `"auto"` shows the `OpenRouter` row when a key exists (see [OpenRouter money left](#openrouter-money-left)). `"off"` shows no row and sends no request. There is no `"on"`: without a key the footer has nothing to ask.
-
-`timeZone` is an IANA time zone name, for example `"America/New_York"`. Every date and time that the footer and its report show uses it: the period ends, the reset times of the report and the local times of the report lines. The ISO times of the report stay in UTC. With no value, or an empty one, the times stay in the system zone. A name that the runtime does not know also gives the system zone; it never hides the footer.
-
-`minimumRows` pads with blank rows only when the content has fewer rows. The default of 1 never pads.
-
-| Setting | Allowed range |
-| --- | --- |
-| minimumRows | 1–12, no more than maximumRows |
-| maximumRows | 3–12 |
-| healthPollSeconds | 10–3600 seconds |
-| healthTimeoutMs | 100–10000 milliseconds |
-| gitCacheMs | 250–60000 milliseconds; the Git poll interval during an agent turn |
-| gitIdlePollSeconds | 2–3600 seconds; the Git poll interval while the agent is idle |
-
-1. Run `/tenantext settings` in an interactive Pi session.
-   The menu lists main rules, guard, footer display options, polling limits, and optional health URLs.
-2. Select a setting and choose or enter a value.
-   The menu checks the value, saves it to valid JSON, and applies it without a Pi restart.
-
-You can also edit the local JSON files manually. Copy options from the commented `settings.example.jsonc` files without copying comments. Reload Pi after manual edits. `/ops-footer save` preserves existing local endpoint settings. Environment endpoint values never enter saved settings.
-
-## Read-only health checks
-
-Set `healthUrls.OK` and `healthUrls.OV` in the local settings file. Alternatively, use these environment variables:
-
-```bash
-export OPS_FOOTER_OK_HEALTH_URL=http://127.0.0.1:4317/readyz
-export OPS_FOOTER_OV_HEALTH_URL=http://127.0.0.1:1933/health
-```
-
-These values are examples. Use the read-only health URLs of your own services.
-
-Checks use GET requests with a short timeout. They reject redirects and URLs with user information, queries, or fragments.
-
-Checks send no Authorization header. Configure a safe local health endpoint when the remote service requires authentication.
-
-The extension never reads OAuth credentials. It never prints response bodies, headers, endpoint values, or raw error messages.
-
-A successful response proves endpoint accessibility only. Tool presence never proves service accessibility.
-
-A failure appears after the next poll finishes, within one poll interval plus the configured timeout. Polling stops when the footer turns off.
-
-## Public source contracts
-
-Adapters return small in-memory snapshots:
-
-```typescript
-interface StatusSnapshot {
-  state: "ok" | "warning" | "error" | "unknown";
-  summary: string;
-  details?: string[];
-  checkedAt: number;
-  staleAfter: number;
-}
-```
-
-`checkedAt` uses epoch milliseconds. `staleAfter` is the lifetime in milliseconds.
-
-The footer caps a lifetime from the bus: two hours for a quota source on the bus (Codex, Claude, Copilot), which is two times the longest poll time of a source, and one hour for the other sources. For these quota sources the footer also applies its own floor, `2 x healthPollSeconds + 33` seconds.
-
-### Integrations and work
-
-Publish structured data on `tenantext:ops-footer:status`:
-
-```typescript
-pi.events.emit("tenantext:ops-footer:status", {
-  source: "MCP",
-  state: "warning",
-  checkedAt: Date.now(),
-  staleAfter: 60000,
-  active: 6,
-  configured: 7,
-  failed: 1,
-  failedNames: ["example-server"]
-});
-```
-
-| Source | Accepted optional fields |
-| --- | --- |
-| MCP | active, configured, failed, failedNames |
-| OK, OV | state and freshness |
-| Wiki | index: ready, building, or unknown |
-| Hermes | state and freshness |
-| work | working, blocked, done, prompts, background, dirty, review, deploy |
-
-Counts must be finite, non-negative integers within the adapter limit. `review` and `deploy` must be booleans.
-
-`summary`, `details`, and unknown fields never enter the display. State values use a fixed vocabulary.
-
-Failed MCP names require a local allow-list in `OPS_FOOTER_MCP_NAMES`. Use comma-separated simple names, not credentials or URLs.
-
-```bash
-export OPS_FOOTER_MCP_NAMES=example-server,local-memory
-```
-
-MCP counts come only from published data. The presence of an `mcp` tool does not supply server counts.
-
-The footer accepts exact state tokens from known public status keys:
-
-| Status key | Source |
-| --- | --- |
-| openknowledge | OK |
-| openviking | OV |
-| llm-wiki | Wiki |
-| hermes-memory | Hermes |
-
-Accepted tokens are `ok`, `warning`, `error`, and `unknown`.
-
-The verified OpenViking prefixes `OV ✓` and `OV ✗` also supply health. A separate adapter accepts only known numeric counters.
-It discards the trailing session identifier and all unrecognized prose.
-Known LLM Wiki status forms supply activity labels, and `llm-wiki-model` supplies a validated model label.
-
-Unchanged status text does not reset freshness. Changed OpenViking counters refresh the legacy publication timestamp. Structured publications should include timestamps when the source needs reliable freshness.
-
-Configured health checks override bus state for their source. Bus state overrides legacy public status text.
-
-### Codex limits
-
-The footer consumes `tenantext:codex:status` from the account extension. It requests `tenantext:codex:refresh` after start, on manual refresh, and during bounded polling.
-
-The footer never imports provider registration code. It reads only the shared snapshot type.
-
-Account labels, window labels, reset timestamps, percentages, and routing fields pass strict validation. Arbitrary provider messages never enter the display.
-
-Window labels must be a duration of one to three digits with `m`, `h`, or `d`, or one of `week`, `weekly`, and `daily`. Any other label, including the slot names `primary` and `secondary`, shows as `window`. The footer does not map a slot to a duration. The account plan passes only when it is one of the normalized Codex plan values. The footer row does not show the plan. The detailed report adds `plan:<value>` to the account line.
-
-A valid selected account remains visible when routing health is unknown. This permits header-derived routing evidence without a gateway status endpoint.
-
-The `login` field passes only as the literal `false`. Then the account has no windows, it shows `no login`, and the detailed report shows `<label>: no login`.
-
-The optional `subscription` field passes only with the source `token-file` and strict timestamps: a real calendar date and time with `Z` or a `+hh:mm` offset. `periodEndsAt`, `providerCheckedAt`, and `collectedAt` cross as epoch values. The state `unavailable`, a malformed period end, or a provider check time more than five minutes after the local clock gives no date. The footer derives `cached`, `stale`, and `past` again at paint time, so a reading ages without a new collection. A `no login` account drops the field. A snapshot without the field stays valid, and the other quota providers have no such field.
-
-Stale quotas show `stale`. Unavailable windows show `n/a` on a dim chip. Reset timestamps become epoch values and render as relative or friendly local text.
-
-### Anthropic limits
-
-The footer consumes `tenantext:anthropic:status` from `anthropic-usage` and requests `tenantext:anthropic:refresh` with the Codex refresh. The adapter accepts only the window labels `7d`, `opus`, `sonnet`, and `fable`, numeric percents, an ISO reset time, the source id `pi`, and the plan values `free`, `pro`, `max`, `team`, and `enterprise`.
-An `absent` snapshot, or a snapshot with no valid window, removes the `Claude` group. An `unknown` snapshot holds the last good reading after a failed request: the row stays and shows no error chip. The detailed report adds `ANTHROPIC` freshness, the source, the plan, and each window with its reset time. See [Anthropic usage](anthropic-usage.md).
-
-### Copilot limits
-
-The footer consumes `tenantext:copilot:status` from `copilot-usage` and requests `tenantext:copilot:refresh` with the Codex refresh. The adapter accepts only the window labels `premium`, `chat`, and `compl`, numeric percents and counts, an ISO reset time, the source id, and the plan id. An `absent` snapshot, or a plan whose every quota is unlimited, removes the Copilot group. The detailed report adds `COPILOT` freshness, the source, the plan, and used against entitlement per window.
-
-### Google AI Ultra limits
-
-The footer requests `tenantext:google-ultra:refresh` with the other meters.
-[google-ultra-usage](google-ultra-usage.md) sends `tenantext:google-ultra:status` with the remaining percentage, reset time and check time.
-The Google row shows the age of readings from five minutes onward. It shows `unknown` after an error or at reset.
-The usual minimum lifetime does not apply to this row.
-
-### OpenRouter money left
-
-The footer asks the key endpoint of OpenRouter, `GET /api/v1/key`, with the key in the `Authorization` header only. It reads `data.effective_budget`: `limit_usd`, `spend_usd`, `remaining_usd`, `reset_interval` and `resets_at`. A payload with no `effective_budget` falls back to `data.limit` and `data.limit_remaining`. The chip shows the money that is left, not the spend. Its amount is the account balance (`total_credits` less `total_usage` of `GET /api/v1/credits`). When the credits endpoint gives no balance, or when the limit left (`limit - spent`) is smaller than the balance, the amount is the limit left. The chip fills on a fixed $25 scale: `min(max(amount, 0), 25) / 25`. It is empty at $0 left and full at $25 left or more, and its text is the dollar amount (`left $18.18`). A balance chip is named `left` and has no reset time. A limit chip is named by the reset interval (`month`, `week`, `24h`), or `total` for a limit that never resets, and its reset time is `resets_at`. After the chip, a stacked row says where the amount comes from: `$18.18 left of the balance`, or `$9.50 left of the key limit` (with `(no balance)` when the credits endpoint gave none). A row too narrow drops this note before the reset time. The row never carries the Codex route. The low alert of the other quota rows uses the same percent: 25 percent ($6.25 left) or less is low, 10 percent ($2.50 left) or less is exhausted. So an empty chip is the alarm. The alert of a balance chip reads `OpenRouter $1.20 left`.
-
-The key comes from the environment variable `OPENROUTER_API_KEY`, then from the key of the `openrouter` provider of Pi through the model registry of the session. The footer takes the provider key only when each model of that provider has the OpenRouter API host as its base URL; a provider that points at a gateway holds a gateway key, and the footer does not send it. The footer opens no login file. The key never goes to the shared reading, the report or an error text.
-
-- No key: no row, no alert and no request.
-- A key with no limit (`limit_usd` null): no row and no alert. The footer asks no balance for a key with no limit, so the chip has no amount to show; the report names the reason.
-- A key with a limit of $0: no row and no alert; the report names the reason.
-- A refused key (401 or 403): no row and no alert until the next poll.
-- A failed request or an unknown shape: the last reading stays until its lifetime of 15 minutes ends, then the row shows `stale`.
-- No answer from the credits endpoint: the chip shows the limit left.
-
-The Pi sessions of one computer share one reading in `$XDG_CACHE_HOME/claude-pi-footer/openrouter-usage.json` (default `~/.cache/claude-pi-footer/openrouter-usage.json`). Before a request pair, a session writes its claim time to the file. A request pair runs only when the last claim of any session is 5 minutes old or older, so one request pair runs in 5 minutes for every session.
-A claim of another session that has no reading yet and is younger than 20 seconds may still run; the session asks again after 20 seconds. A reading whose reset time has passed since the last claim is due at once. The file has mode `600` and holds the times, a 16-digit SHA-256 prefix of the key, the limit, the spend, the reset interval and time, and the balance. A session whose key has another hash does not use the reading and asks for its own. When the row is missing, `/ops-footer report` gives one `OPENROUTER not shown` line with the reason.
-
-### Context ownership
-
-The footer publishes `tenantext:ops-footer:ownership` with `{ active: boolean }`. It answers `tenantext:ops-footer:query` with its current ownership.
-
-The standalone context widget hides while the footer owns context presentation. It restores its previous enabled state when ownership ends.
-
-## Collection and lifecycle
-
-Git collection runs asynchronously in the current working directory. It uses porcelain status, repository-root lookup, and NUL-delimited worktree discovery.
-
-Git does not fetch or scan other repositories. The worktree total comes from the current repository's worktree list.
-
-The footer shows current-worktree identity. Dirty counts for other worktrees remain unavailable unless a work source publishes them.
-
-Git requests coalesce while collection runs. A request during a collection queues one forced follow-up. Processes have time and output limits, and shutdown kills active Git processes.
-
-During an agent turn, Git polls at `gitCacheMs`. While the agent is idle, Git polls every `gitIdlePollSeconds`. `agent_settled`, a branch change, and `/ops-footer refresh` refresh Git at once; `tool_execution_end` refreshes it when the cache time has passed.
-
-A forced refresh, a new cwd, a failed collection, or 60 seconds since the last full lookup runs all three Git commands. Other polls run only `git status`.
-
-Git cache expiry starts refresh. The freshness lifetime covers the slower poll interval plus timeout and scheduling allowance to prevent a stale-label flash during normal refresh.
-
-Failures preserve the previous successful Git timestamp and values. The row shows the collection failure instead of claiming healthy cached state.
-
-Events refresh agent, prompt-waiting, compaction, model, thinking, session-name, message, tool, and tree state.
-
-Pi exposes only a boolean pending-message API to extensions. The footer shows `pending` or `none` unless a work source publishes a numeric count.
-
-Pi does not expose retry-backoff events to extensions. The footer keeps `working` until `agent_settled`; it does not invent retry state.
-
-Usage totals include assistant, nested tool, compaction, branch-summary, and usage entries on the active session branch. Cost is reported cost, not inferred subscription billing.
-
-Render calls perform no network or Git work. Width and state-version caching keeps rendering synchronous.
-
-Pi repaints the full screen for each render request. The footer composes its rows at the last painted width and requests a render only when a row changes. Time text, such as the session duration, changes at its display step, so an idle footer requests about one render each minute.
-
-Shutdown removes event listeners, timers, context subscriptions, and footer subscriptions. The extension writes no telemetry history.
-
-## Verification
-
-1. Run the focused tests.
-   They exercise real ANSI width helpers, adapters, lifecycle mocks, and temporary Git repositories.
-
-```bash
-node --experimental-strip-types --no-warnings --test test/ops-footer.test.ts test/footer-memory.test.ts
-```
-
-2. Run the suite tests.
-   The complete suite needs a timeout longer than a minute.
-
-```bash
-npm test
-npm run typecheck
-```
-
-Not verified: live Herdr mobile/full-screen resize, streaming, compaction, and model switching.
+[Maintain the footer](ops-footer-maintenance.md) has the layout rules, the sources and the tests.

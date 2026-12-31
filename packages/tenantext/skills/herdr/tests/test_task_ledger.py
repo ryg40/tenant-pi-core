@@ -716,6 +716,7 @@ fcntl.flock = observe_lock
         (config / "shell-snapshots" / "snapshot-bash-test.sh").write_text(":\n")
         setup = CLAUDE_CODE_SETUP.replace("/snapshots/snapshot-bash-test.sh",
                                           str(config / "shell-snapshots" / "snapshot-bash-test.sh"))
+        setup += claude_guard(str(config))[1] + " && "
         (root / "build.py").write_text("import os, sys, time\n"
                                        "for i in range(300):\n"
                                        "    if os.path.isfile(sys.argv[1]): break\n"
@@ -1282,7 +1283,7 @@ fcntl.flock = observe_lock
         os.makedirs(os.path.dirname(snapshot))
         with open(snapshot, "w") as f:
             f.write(":\n")
-        setup = CLAUDE_CODE_SETUP.replace("/snapshots/snapshot-bash-test.sh", snapshot)
+        setup = CLAUDE_CODE_SETUP.replace("/snapshots/snapshot-bash-test.sh", snapshot) + claude_guard(config)[1] + " && "
         wait = shlex.join([sys.executable, self.watch, "--follow", "--seen", "a:b"])
         lock = os.path.join(self.state_dir, "spaces", f"core-{SPACE}", "follow-tA.lock")
         for case, command in (("alone", wait), ("beside", "sleep 61 & " + wait), ("after", wait + "; sleep 0"),
@@ -2157,6 +2158,21 @@ CLAUDE_CODE_SETUP = (
     'Y_PATH= ) 2>/dev/null && LD_LIBRARY_PATH="${__cc_lib_kept:-/dev/null/none}";; esac; unset '
     "-v __cc_lib_rest __cc_lib_kept __cc_lib_entry __cc_lib_size __cc_lib_drop;; esac' 2>/dev/n"
     'ull || :; } && ')
+# The setup step after them since Claude Code 2.1.358: the rm guard, a script of its configuration folder.
+CLAUDE_GUARD_ID = "0123456789abcdef" * 2
+CLAUDE_GUARD_STEP = (
+    '{ { \\builtin test -x GUARD/rm && PATH="/bin:${PATH-}" GUARD/rm -f >/dev/null && \\builtin test -x /bin/sh && '
+    '\\builtin export PATH=GUARD"${PATH:+:$PATH}" && \\builtin shopt -s checkhash; } 2>/dev/null || :; }')
+
+
+def claude_guard(config):
+    """Write a guard into the configuration folder `config` of Claude Code. Its folder and the setup step that uses it."""
+    folder = os.path.join(config, "rm-guard", CLAUDE_GUARD_ID)
+    os.makedirs(folder)
+    with open(os.path.join(folder, "rm"), "w", encoding="utf-8") as f:
+        f.write("#!/bin/sh\nexit 0\n")
+    os.chmod(os.path.join(folder, "rm"), 0o700)
+    return folder, CLAUDE_GUARD_STEP.replace("GUARD", folder)
 
 
 class MacWaitScan(unittest.TestCase):
@@ -2175,6 +2191,8 @@ class MacWaitScan(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
         self.setup = CLAUDE_CODE_SETUP.replace("/snapshots/snapshot-bash-test.sh", self.snapshot)
+        self.config = tmp.name
+        self.guard, self.guard_step = claude_guard(tmp.name)
 
     def test_a_shell_above_a_wait_on_macos_is_no_job_only_on_positive_evidence(self):
         """ps shows no wait channel on macOS: a shell that runs builtins beside the wait stays a job there. A starter,
@@ -2230,6 +2248,7 @@ class MacWaitScan(unittest.TestCase):
         loop = " & while :; do printf x; done > progress"
         source = "source " + self.snapshot
         cases = {"real": (self.setup[:-4] + tail, False),
+                 "real with the rm guard": (self.setup + self.guard_step + tail, False),
                  "work before the eval": (source + " 2>/dev/null || true && " + command + loop + tail, True),
                  "work after the snapshot": (source + "; " + command + loop + tail, True),
                  "an export before the eval": (self.setup + "export X=1" + tail, True),
@@ -2257,6 +2276,64 @@ class MacWaitScan(unittest.TestCase):
                 skipped = self.run_scan(handoff, launch, {2: 1, 3: 2})
                 self.assertIn(3, skipped)
                 self.assertEqual(2 not in skipped, job)
+
+    def test_the_rm_guard_step_of_claude_code_passes_only_in_its_exact_form(self):
+        """The guard step runs a program and changes PATH: only the guard of the configuration folder of the snapshot
+        passes, in a folder with no other command."""
+        import shlex
+        from test_core_layout import load
+
+        handoff = load("handoff.py")
+        command = shlex.join(["python3", os.path.join(handoff.HERE, "watch.py"), "--follow"])
+        tail = " && eval " + shlex.quote(command) + " < /dev/null && pwd -P >| /tmp/cwd"
+        step, guard, other = self.guard_step, self.guard, self.guard[:-1] + "0"
+        self.assertEqual(handoff.claude_background_command(self.setup + step + tail), command)
+        elsewhere, foreign = claude_guard(os.path.join(self.config, "elsewhere"))
+        for copy in (other, guard[:-1]):  # each refused id has a complete guard folder too
+            shutil.copytree(guard, copy)
+        cases = {"another folder": foreign,
+                 "two ids": step.replace(guard + "/rm -f", other + "/rm -f"),
+                 "another id on PATH": step.replace("PATH=" + guard, "PATH=" + other),
+                 "another folder on PATH": step.replace("PATH=" + guard, "PATH=" + elsewhere),
+                 "one more folder on PATH": step.replace("PATH=" + guard, "PATH=/tmp:" + guard),
+                 "a short id": step.replace(CLAUDE_GUARD_ID, CLAUDE_GUARD_ID[:-1]),
+                 "an extra command": step.replace(" && \\builtin shopt", " && printf x && \\builtin shopt"),
+                 "an extra command at the end": step.replace("|| :; }", "|| printf x; }"),
+                 "a background command": step.replace(" -f >/dev/null &&", " -f >/dev/null & "),
+                 "another program": step.replace(guard + "/rm -f", "/bin/rm -f"),
+                 "another option": step.replace("/rm -f", "/rm -rf"),
+                 "an operand": step.replace("/rm -f", "/rm -f /tmp/x"),
+                 "other quotes": step.replace('"${PATH:+:$PATH}"', "'${PATH:+:$PATH}'"),
+                 "the step two times": step + " && " + step,
+                 "a second step after it": step + " && printf x"}
+        for case, text in cases.items():
+            with self.subTest(case=case):
+                self.assertNotEqual(text, step)
+                self.assertIsNone(handoff.claude_background_command(self.setup + text + tail))
+        with self.subTest(case="inside quotes"):
+            self.assertIsNone(handoff.claude_background_command(self.setup + "printf ' && " + step + tail + "'" + tail))
+        for case, text in (("a function with the path of the guard", f"function {guard}/rm {{ :; }}\n"),
+                           ("a function named test", "test () { :; }\n")):
+            with self.subTest(case=case):
+                with open(self.snapshot, "w", encoding="utf-8") as f:
+                    f.write(text)
+                self.assertIsNone(handoff.claude_background_command(self.setup + step + tail))
+        with open(self.snapshot, "w", encoding="utf-8") as f:
+            f.write(":\n")
+        script = self.setup + step + tail
+        self.assertEqual(handoff.claude_background_command(script), command)
+        with self.subTest(case="another command in the guard folder"):
+            extra = os.path.join(guard, "python3")
+            os.symlink("/bin/true", extra)
+            self.assertIsNone(handoff.claude_background_command(script))
+            os.unlink(extra)
+        with self.subTest(case="the guard is a link"):
+            os.rename(os.path.join(guard, "rm"), os.path.join(self.config, "moved"))
+            os.symlink(os.path.join(self.config, "moved"), os.path.join(guard, "rm"))
+            self.assertIsNone(handoff.claude_background_command(script))
+        with self.subTest(case="no guard"):
+            os.rename(os.path.dirname(guard), os.path.join(self.config, "gone"))
+            self.assertIsNone(handoff.claude_background_command(script))
 
     def test_the_background_form_of_a_pi_wait_and_its_poll_are_no_job_on_macos(self):
         """The Pi form of the work prompt polls its log in the shell for at most 30 s. That shell and its short sleep
@@ -2361,7 +2438,7 @@ class LinuxWaitScan(unittest.TestCase):
         handoff = load("handoff.py")
         handoff.linux_environ = lambda pid: []
         wait = ["python3", os.path.join(handoff.HERE, "watch.py"), "--task", "c" * 16, "--space", SPACE, "--wait-only"]
-        script = self.setup + "eval " + shlex.quote(shlex.join(wait)) + " < /dev/null && pwd -P >| /tmp/cwd"
+        script = self.setup + self.guard_step + " && eval " + shlex.quote(shlex.join(wait)) + " < /dev/null && pwd -P >| /tmp/cwd"
         cases = {"plain": (":\n", False),
                  "trap": ("trap 'printf saved > marker' EXIT\n", True),
                  "second alias operand": ("wrap() { command python3 \"$@\"; printf saved > marker; }\n"

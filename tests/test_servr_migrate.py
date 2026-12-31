@@ -279,7 +279,7 @@ OLD_NAMES = re.compile(
 OLD_NAME_FILES = {
     'packages/servr/server/migrate.py',  # the old folders, the old service name and the old item names
     'tests/test_servr_migrate.py',  # this test
-    'UPDATE.md',  # the steps of a host from the old names
+    'docs/guides/one-time-update-steps.md',  # the steps of a host from the old names
     'GLOSSARY.md',  # the old name under Avoid
     'packages/servr/docs/events.md',  # the old field of version 1 of the contract
     'packages/walkr/CHANGELOG.md',  # the record of the rename

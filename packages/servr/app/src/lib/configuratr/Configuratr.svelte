@@ -9,6 +9,7 @@
 	import {
 		getConfiguratrExplanation,
 		getConfiguratrInventory,
+		getConfiguratrKnown,
 		takeSnapshot,
 		type SaveKind,
 		type ConfiguratrInventory
@@ -95,6 +96,7 @@
 
 	onMount(() => {
 		if (!narrow.current && rows[0]) select(rows[0]);
+		void readKnown();
 		if (location.hash) void reveal();
 	});
 
@@ -180,14 +182,22 @@
 			return;
 		}
 		readError = null;
-		const done = finishRead(records, atStart, next.value);
+		const fresh = { known: data.known, ...next.value };
+		const done = finishRead(records, atStart, fresh);
 		const matches = done.matches.map((id) => records[id].name);
-		data = next.value;
+		data = fresh;
 		records = done.records;
 		if (openId !== null && done.matches.includes(openId)) openId = null;
 		for (const draft of done.recheck) void check(draft);
 		readBack = matches.length ? `${matches.join(', ')}: The file now holds your value.` : '';
 		if (done.removed.length) gone = [...gone, ...done.removed.map(draftText)];
+	}
+
+	// The known values of the model fields. They run programs of the harnesses, so they hold back no other read, and
+	// without them each field is a text field.
+	async function readKnown() {
+		const next = data.edit ? await getConfiguratrKnown() : null;
+		if (next?.ok) data = { ...data, known: next.value.lists };
 	}
 
 	const editing: Editing = {
@@ -209,7 +219,10 @@
 		change,
 		cancel,
 		save: (id) => void save(id),
-		recheck: () => void reload()
+		recheck: () => {
+			void readKnown();
+			void reload();
+		}
 	};
 
 	function openCell(next: Row, cell: Cell) {

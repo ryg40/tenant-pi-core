@@ -4,8 +4,9 @@ import { createServer, type Server } from "node:http";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { visibleWidth } from "@earendil-works/pi-tui";
-import { SessionManager, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { createEventBus, discoverAndLoadExtensions, ExtensionRunner, SessionManager, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { askNextMove, createBreaker, fetchNextMove, MESSAGE_CHARS, nextMoveChip, question, sessionState } from "../extensions/context-meter/next-move.ts";
 import { DECISIONS_EVENT, saveSettings as saveTenantextSettings, settingsPath as tenantextSettingsPath } from "../src/settings.ts";
 import tenantext from "../src/index.ts";
@@ -338,4 +339,65 @@ test("/tenantext-decisions saves the switch, emits the bus event, reports status
   assert.equal(JSON.parse(readFileSync(join(dir, "tenantext", "settings.json"), "utf8")).decisions, true, "save keeps the switch");
   await command.handler("maybe", ctx);
   assert.match(notices.at(-1)!, /usage/);
+});
+
+/** A session with the named extensions of the kit, loaded by Pi itself: each one gets its own copy of the shared modules. */
+async function piSession(dir: string, names: string[], sm = SessionManager.inMemory(dir), bus = createEventBus()) {
+  const paths = names.map(name => fileURLToPath(new URL(`../extensions/${name}/index.ts`, import.meta.url)));
+  const loaded = await discoverAndLoadExtensions(paths, dir, dir, bus);
+  assert.deepEqual(loaded.errors, []);
+  if (!sm.getEntries().length) sm.appendMessage({ role: "user", content: "ok now also add the tests", timestamp: 0 });
+  const runner = new ExtensionRunner(loaded.extensions, loaded.runtime, dir, sm, {} as any);
+  const none = () => undefined as any;
+  runner.bindCore({ getCommands: () => [], getActiveTools: () => [], getThinkingLevel: () => "off", getSessionName: none } as any, {
+    getModel: () => ({ provider: "p", id: "m", contextWindow: 100_000 }) as any, getScopedModels: () => [], isIdle: () => true, isProjectTrusted: () => true, getSignal: none, abort: none,
+    hasPendingMessages: () => false, shutdown: none, getContextUsage: () => ({ tokens: 82_000 }) as any, compact: none, getSystemPrompt: () => "",
+  } as any);
+  const errors: unknown[] = [];
+  runner.onError(error => errors.push(error));
+  await runner.emit({ type: "session_start", reason: "startup" });
+  return {
+    sm, bus,
+    async run() { await runner.emit({ type: "agent_end", messages: [] } as any); await settle(120); },
+    decisions: (word: string) => runner.getCommand("tenantext-decisions")!.handler(word, runner.createCommandContext()),
+    async end() { await runner.emit({ type: "session_shutdown", reason: "quit" } as any); runner.invalidate(); assert.deepEqual(errors, []); },
+  };
+}
+
+test("one run sends one next-move request, with the meter, the footer or both, in each order, after a reload and in a second session", async t => {
+  const server = await decisionServer(t);
+  const dir = agentDir(t, server.url);
+  const sent = async (work: () => Promise<unknown>) => { const before = server.count; await work(); return server.count - before; };
+  for (const parts of [["context-meter", "ops-footer"], ["ops-footer", "context-meter"], ["context-meter"], ["ops-footer"]]) {
+    const first = await piSession(dir, ["tenantext", ...parts]);
+    assert.equal(await sent(first.run), 1, `${parts}: the first run`);
+    assert.equal(await sent(first.run), 1, `${parts}: the second run`);
+    const second = await piSession(dir, ["tenantext", ...parts], undefined, first.bus);
+    assert.equal(await sent(second.run), 1, `${parts}: a second session on the same bus`);
+    assert.equal(await sent(first.run), 1, `${parts}: the first session beside it`);
+    await second.end();
+    await first.end();
+    const again = await piSession(dir, ["tenantext", ...parts], first.sm, first.bus);
+    assert.equal(await sent(again.run), 1, `${parts}: after a reload`);
+    await again.decisions("off");
+    assert.equal(await sent(again.run), 0, `${parts}: /tenantext-decisions off`);
+    await again.decisions("on");
+    assert.equal(await sent(again.run), 1, `${parts}: on again`);
+    await again.end();
+  }
+});
+
+test("the meter and the footer show the same answer of the one request", async t => {
+  const server = await decisionServer(t);
+  agentDir(t, server.url);
+  const handlers = new Map<string, Handler[]>();
+  const pi = fakePi(handlers);
+  const ctx = fakeCtx();
+  const services = [createContextMeter(pi), createContextMeter(pi)];
+  const emit = async (name: string) => { for (const fn of handlers.get(name) ?? []) await fn({}, ctx); };
+  await emit("session_start");
+  await emit("agent_end");
+  await settle(100);
+  assert.deepEqual(services.map(service => service.state().nextMove?.choice), ["compact", "compact"]);
+  for (const service of services) service.dispose();
 });

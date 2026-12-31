@@ -69,8 +69,8 @@ first message through ask.py that tells the session to read the file. The pane c
 Full edition: agy_skip has separate settings per space for coordinator starts (including handoffs) and task
 roles without --interactive. Each enabled launch gets --dangerously-skip-permissions and session-only
 trustedWorkspaces for the real --cwd. The launch JSON sets agy_skip to true.
-Prints one JSON line. Exit codes: 0 ready | 2 bad input, or Claude Code does not trust the folder of --cwd (the owner
-  opens claude there one time and answers the question; this script sets no trust); nothing was started
+Prints one JSON line. Exit codes: 0 ready | 2 bad input, or in the full edition Claude Code does not trust the folder of
+  --cwd (the owner opens claude there one time and answers the question; this script sets no trust); nothing was started
   4 the agent stopped at a startup question | 1 start failed (the new pane is closed again)
   5 the inputs differ from the role models in force, nothing was started
 """
@@ -1224,9 +1224,8 @@ def pi_executable():
     return executable
 
 
-def prepare_pi_launcher(pane, executable, project=False, harness="pi", account=False):
-    if executable == "pi" and not project:
-        return
+def prepare_pi_launcher(pane, executable, harness="pi", account=False):
+    """Define a shell function in the new pane, so that `herdr agent start` runs `executable` through credsync-launch.sh."""
     # Right after a new pane opens, its shell can still be busy (for example two foreground processes while
     # .bashrc runs). Wait, about 20 seconds at most, until the pane is at one foreground process; a failed
     # call may also retry. One foreground process ends the wait at once, a POSIX shell or not.
@@ -1242,22 +1241,21 @@ def prepare_pi_launcher(pane, executable, project=False, harness="pi", account=F
         if code == 0 and isinstance(processes, list) and len(processes) == 1:
             break
     if code != 0 or not supported:
-        if project and executable in HARNESSES:
-            print("credsync: pane shell cannot install the wrapper; starting unchanged; use a POSIX shell", file=sys.stderr)
+        if executable in HARNESSES:
+            if shutil.which("credsync"):
+                print("credsync: pane shell cannot install the wrapper; starting unchanged; use a POSIX shell", file=sys.stderr)
             return
         if account:
             raise RuntimeError(f"the launcher {executable} requires a new pane at a POSIX shell prompt")
         raise RuntimeError("custom Pi launcher requires a new pane at a POSIX shell prompt")
     # Herdr keeps its Pi lifecycle detection; only this new shell gets the wrapper.
-    target = shlex.quote(executable)
-    if project:
-        wrapper = os.path.join(HERE, "credsync-launch.sh")
-        target = f'/bin/sh {shlex.quote(wrapper)} {target}'
-    command = f'{harness}() {{ {target} "$@"; }}'
+    wrapper = os.path.join(HERE, "credsync-launch.sh")
+    command = f'{harness}() {{ /bin/sh {shlex.quote(wrapper)} {shlex.quote(executable)} "$@"; }}'
     code, data, raw = herdr("pane", "run", pane, command)
     if code != 0 or error_code(data):
-        if project and executable in HARNESSES:
-            print("credsync: pane wrapper setup failed; starting unchanged; check the pane shell", file=sys.stderr)
+        if executable in HARNESSES:
+            if shutil.which("credsync"):
+                print("credsync: pane wrapper setup failed; starting unchanged; check the pane shell", file=sys.stderr)
             return
         if account:
             raise RuntimeError(f"could not configure the launcher {executable} in the new pane")
@@ -1907,16 +1905,15 @@ def main():
             herdr("pane", "close", pane)
             remove_record(pane)
             fail("could not set the session environment in the new pane", EXIT["failed"])
-    project = os.path.isfile(os.path.join(cwd, ".credsync.json"))
-    # `herdr agent start` runs the program of its kind (claude). A shell function in the new pane makes it claude1,
-    # claude2 or claude3; claude<N> starts `claude` from PATH, so the function does not call itself.
-    if r["harness"] == "pi" or project or r.get("account"):
-        try:
-            prepare_pi_launcher(pane, executable, project=project, harness=r["harness"], account=bool(r.get("account")))
-        except RuntimeError as exc:
-            herdr("pane", "close", pane)
-            remove_record(pane)
-            fail(str(exc), EXIT["failed"])
+    # `herdr agent start` runs the program of its kind (claude). A shell function in the new pane puts the credsync
+    # wrapper before it, and makes it claude1, claude2 or claude3; claude<N> starts `claude` from PATH, so the function
+    # does not call itself.
+    try:
+        prepare_pi_launcher(pane, executable, harness=r["harness"], account=bool(r.get("account")))
+    except RuntimeError as exc:
+        herdr("pane", "close", pane)
+        remove_record(pane)
+        fail(str(exc), EXIT["failed"])
     code, data, raw = herdr("agent", "start", name, "--kind", r["harness"], "--pane", pane,
                             "--timeout", str(int(opts["start_timeout"]) * 1000), "--", *args,
                             timeout=int(opts["start_timeout"]) + 30)
@@ -1954,13 +1951,10 @@ def app_tab(me, role):
     return tab, "the tab of the caller" if role == "coordinator" else f"the tab of the role '{role}'"
 
 
-def launch_argv(r, executable, args, cwd, env=None):
+def launch_argv(r, executable, args, env=None):
     """The env, launcher and harness arguments that start an agent in a shell. `env`: these variables, not session_env."""
     setup = [f"{k}={v}" for k, v in (session_env(r) if env is None else env).items()]
-    launcher = [executable]
-    if cwd and os.path.isfile(os.path.join(cwd, ".credsync.json")):
-        launcher = ["/bin/sh", os.path.join(HERE, "credsync-launch.sh"), executable]
-    return ["env", *setup, *launcher, *args]
+    return ["env", *setup, "/bin/sh", os.path.join(HERE, "credsync-launch.sh"), executable, *args]
 
 
 def native_pi_limit_conflict(r, extra):
@@ -2025,12 +2019,12 @@ def prepare_command(r, cfg, cwd, *, unattended, extra, write,
 
     def build(name):
         args = native_args(r, cfg, unattended, name, write, resources=resources, prompt=prompt, extra=extra) + list(extra)
-        return executable, args, launch_argv(r, executable, args, cwd)
+        return executable, args, launch_argv(r, executable, args)
 
     return build
 
 
-def app_command(r, executable, args, cwd, env=None):
+def app_command(r, executable, args, env=None):
     """The program of the new terminal.
 
     herdr-core gives a new terminal its own environment, not the environment of the caller. An interactive
@@ -2038,7 +2032,7 @@ def app_command(r, executable, args, cwd, env=None):
     sets the variables of a task session and starts the agent.
     """
     shell = os.environ.get("SHELL") or "/bin/sh"
-    return [shell, "-ic", 'exec "$@"', shell, *launch_argv(r, executable, args, cwd, env)]
+    return [shell, "-ic", 'exec "$@"', shell, *launch_argv(r, executable, args, env)]
 
 
 def terminal_run(name, cwd, labels, *options):
@@ -2164,7 +2158,7 @@ def spawn_in_app(me, r, opts, cwd, build):
                            cwd=cwd, workspace=project, executable=executable, session_env=session_env(r), backend="herdr-core")
             if r["harness"] == "agy":
                 summary["first_message"] = agy_first_message(name, r["role"], r["session"])
-            command = app_command(r, executable, args, cwd)
+            command = app_command(r, executable, args)
             run = terminal_run(name, cwd, labels)
             if taken:
                 print(f"spawn.py: name_taken for {taken}; retrying with {name}.", file=sys.stderr)

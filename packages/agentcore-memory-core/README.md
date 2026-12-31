@@ -1,100 +1,123 @@
 # AgentCore memory core
 
-This package is the one core of the shared AgentCore Memory for several people. The Pi extension, the review CLI and the registry script use it.
-It holds the config, the namespace builder, recall, propose, the proposal list, approve, reject and the record metadata.
+This package is the one core of the shared AgentCore Memory for several people. It reads the config of a person, recalls and proposes records, and lets a maintainer review proposals. This page is a reference for a developer who uses or changes it, and for a maintainer who uses [the review command](#the-cli).
 
-The contract is `src/types.ts`. It holds types and function signatures only. `src/index.mjs` implements it. The other tickets build against `src/types.ts` and do not change it.
+The Pi extension, the review command and [the registry script](../agentcore-memory-admin/README.md) use the core.
 
-The security review of the whole design is [the shared memory security document](../../docs/shared-memory-security.md). It names the IAM rules and the namespace rules that the core keeps.
+[The security of the shared memory](../../docs/shared-memory-security.md) says who may do what, and which rules the core keeps. [The interactions](../../docs/shared-memory-interactions.md) show each step of a person.
 
-## The contract in short
+## The contract
 
-| Part | Function | Rule |
+`src/types.ts` is the contract. It has only types and signatures, and `src/index.mjs` implements it. Every program above is built against it. A change of this file changes the contract and needs the coordinator's word.
+
+| Part | Functions | Rule |
 | --- | --- | --- |
-| Config | `loadConfig`, `validateConfig` | One file for every harness. It holds no key. `AGENTCORE_MEMORY_DISABLE=1` stops every call. |
-| Ids | `validateId` | `[a-z0-9][a-z0-9-]{0,63}`. No wildcard. |
-| Namespaces | `namespaces` | Every namespace comes from the builder. Recall never names a proposals or a rejected namespace. |
-| Project | `resolveProject` | The environment variable, then the Git remote, then the directory. No match: global and private recall only; propose refused. |
-| Recall | `recall`, `formatContext` | One query per namespace of the recall set. A failure is reported; the turn continues. One context block for both harnesses. |
-| Propose | `propose` | One record into the person's proposals namespace of the project. The confirm callback gates the write. |
-| Review | `listProposals`, `showProposal`, `approve`, `reject` | A maintainer action. Show, approve and reject take the proposer `actorId` and find the record in the one exact proposals namespace of the proposer. Approve moves the proposal to the shared namespace of the project; reject moves it to the rejected namespace of its actor. Both are one `BatchUpdateMemoryRecords` call with `sourceNamespaces` and `namespaces`. Nothing is copied or deleted. The private ledger gets a journal line before and after each move. |
-| Registry | `validateRegistry`, `personScope`, `submitScope`, `workerScope`, `renderPersonConfig` | The one place that decides the namespace scope of an identity: `read`, `write` and `move` patterns. No scope has a delete. The IAM renderer reads it. |
-
-## Files
+| Config | `loadConfig`, `validateConfig` | One file for every program, without a key |
+| Ids | `validateId` | `[a-z0-9][a-z0-9-]{0,63}`, so no wildcard |
+| Namespaces | `namespaces` | Every namespace comes from this builder. Recall never names one of proposals or rejected records |
+| Project | `resolveProject` | See [the project](#the-project) |
+| Recall | `recall`, `formatContext` | One query for each namespace. A failure is reported, and the turn goes on. One block of text for all programs |
+| Propose | `propose` | One record into the proposals of the person in the project, only after the question says yes |
+| Review | `listProposals`, `showProposal`, `approve`, `reject` | Only for a maintainer. See [the review](#the-review) |
+| Registry | `validateRegistry`, `personScope`, `submitScope`, `workerScope`, `renderPersonConfig` | The only place that decides what an identity may `read`, `write` and `move`. None may delete. The policies in IAM come from it |
 
 | File | Holds |
 | --- | --- |
-| `src/types.ts` | The contract. |
-| `src/index.mjs` | The config, the namespace builder, the project resolution, the SDK client, recall, propose and the review moves. It exports every function of `MemoryCoreModule`. |
-| `src/registry.mjs` | The registry check and the scope of each identity. `src/index.mjs` exports it. |
-| `src/ledger.mjs` | The private review ledger. |
-| `src/cli.mjs` | `main(argv, deps)` of the review CLI. The tests call it with fakes. |
-| `bin/agentcore-memory.mjs` | The CLI entry. |
-| `tests/` | Offline tests with fake clients and a fake Git remote reader. `tests/fixtures/registry.example.json` is the registry of the example people. |
+| `src/index.mjs` | The config, the namespaces, the project, the AWS client, recall, propose and review. It exports every function of the contract |
+| `src/registry.mjs` | The check of the registry, and the scope of each identity |
+| `src/ledger.mjs` | [The review ledger](#the-review-ledger) |
+| `src/cli.mjs`, `bin/agentcore-memory.mjs` | `main(argv, deps)` of the command, which the tests call with invented parts, and its entry |
+| `tests/` | The tests. `tests/fixtures/registry.example.json` has their people |
 
-## How the core works
+## The config
 
-- The config comes from `AGENTCORE_MEMORY_CONFIG` (inline JSON), else from the file that `AGENTCORE_MEMORY_CONFIG_FILE` names, else from `~/.config/agentcore-memory/config.json` (below `XDG_CONFIG_HOME` when it is set). `AGENTCORE_MEMORY_DISABLE=1` comes first and gives no config. An unknown field, bad JSON or a missing named file fails with the code `config`. The error never holds a config value.
-- The SDK client starts at the first call. It has `maxAttempts: 1` and the profile of the config, else the default credential chain. Each call has a deadline: `recallTimeoutMs` for a recall query, `writeTimeoutMs` for a propose, a move and each page of the proposal list. The deadline covers the client creation and the credential resolution.
-- The client has four methods: `retrieve`, `list`, `batchCreate` and `batchUpdate`. It has no delete method. The core never calls a delete action.
-- Recall sends the queries of the recall set at the same time, one per namespace. A failed or late query goes into `failed` and logs one static line: `AgentCore Memory: recall failed (<code>); turn continues`. The code is `aws_denied`, `aws_failed` or `timeout`.
-- The context block holds one JSON line per record. A line break in a record text stays inside its JSON string, so a record cannot add a line of its own to the block.
-- Propose counts the text in Unicode code points. The `requestIdentifier` is the SHA-256 of the actor, the project, the text and the time. The `clientToken` is the SHA-256 of the canonical JSON of the request without the token.
-- The project resolution compares Git remotes after normalization: no scheme, no user, no `.git`, no trailing slash, the host in lower case. `git@host:path` and `ssh://git@host/path` give the same value. A port and the case of the path stay. Boundary slash removal scans the path in linear time, so long internal slash runs do not cause regular-expression backtracking. The directory rule compares real paths. The longest configured directory wins.
-- The live store reads the request field `namespace` of `ListMemoryRecords` as an exact match. The API reference describes it as a prefix. Round 1 of the live proof showed the exact match: a list on the proposals tree of a project returned no record, and a list on the proposals namespace of the proposer returned the proposal. The AWS CLI gave the same answer.
-- The live form of the proposal list is `listProposals({ projectId, actorId })`: one `ListMemoryRecords` on the exact namespace `/project/<p>/proposals/<actorId>/`, with 100 records per page and at most 10 pages. The CLI flag `--actor` uses it. The person config holds no member list, so the maintainer names each member.
-- `listProposals({ projectId })` without an actor sends the prefix form `/project/<p>/proposals/`. The live store answers it with no record. Only the CLI command `proposals list` without `--actor` uses it. Both forms go through the one function `proposalListNamespaces`.
-- The list keeps a record only when the record has exactly one namespace and that namespace is `/project/<p>/proposals/<actorId>/`. With an actor, it also drops a proposal of another actor.
-- Show, approve and reject take the proposer: `actorId` in the input, the flag `--actor` of the CLI. They list the one exact namespace `/project/<p>/proposals/<actorId>/` and match the record id there. The record id alone is not enough on the live store. A record of another proposer gives `proposal_missing`. An `actorId` outside the id rule gives `config` before any call. No path of show, approve or reject sends the prefix form.
-- A move sends one record: the id, `timestamp`, `sourceNamespaces` with the proposal namespace, `namespaces` with the target and the whole metadata map. The map holds the seven propose keys and the review keys. `actorId` and `projectId` come from the namespace of the proposal, not from the metadata that the proposer wrote. The move drops any other key of the proposal. The request has no `content`.
-- The ledger is a JSON Lines file, append only, mode `0600`, in a directory that the core creates with mode `0700`. The default path is `~/.local/state/agentcore-memory/review-ledger.jsonl` (below `XDG_STATE_HOME` when it is set). `ledgerPath` of the config replaces it. Like `scripts/memory_submit.py`, the core refuses a ledger path in the Git work tree of the current directory and in the Git work tree of this package, except below `.local/` at the top of such a tree. A broken ledger line fails with the code `ledger`.
-- A move writes the intent line (`approve` or `reject`) before the call and the end line (`approve-done` or `reject-done`) after it. Both lines hold `sourceNamespace`, the exact proposals namespace of the move, and `targetNamespace`. When the intent line fails, no call happens. When the end line fails after a move, the core logs one static line and returns the result. A later move of the same record logs one static line when its last ledger line is an intent without an end.
+The core takes the first of these:
+
+1. `AGENTCORE_MEMORY_CONFIG`, the config as JSON text
+2. The file in `AGENTCORE_MEMORY_CONFIG_FILE`
+3. `~/.config/agentcore-memory/config.json`, or below `XDG_CONFIG_HOME` when it is set
+
+`AGENTCORE_MEMORY_DISABLE=1` goes before all of them and gives no config. It stops only the calls of this core. An unknown field, bad JSON or a missing file that a variable names fails with the code `config`. The error never holds a value of the config.
+
+## The project
+
+`resolveProject` takes the first match:
+
+1. `AGENTCORE_PROJECT`. A project that is not in the config gives no project, and the search ends.
+2. The Git remote `origin` of the folder, compared with the `remotes` of the config. Both are first made equal: without scheme, user, `.git` and a slash at the end, and with the host in lower case. So `git@host:path` and `ssh://git@host/path` are the same. The port and the case of the path count.
+3. The folder, compared with the `directories` by their real paths. The longest one wins.
+
+Without a match, recall asks only for the global and the private records, and a proposal is refused.
+
+## Recall and propose
+
+- **The AWS client** starts at the first call, with the `profile` of the config, else with the default login of the AWS software. It has four methods: `retrieve`, `list`, `batchCreate` and `batchUpdate`. It has none for a delete, and it never repeats a call by itself.
+- **Time limits.** `recallTimeoutMs` holds for each query of a recall. `writeTimeoutMs` holds for a proposal, a move, and each page of a list of proposals. The time for the client and the login counts too.
+- **Recall** sends its queries at the same time. A failed or late one is named in `failed` and logs `AgentCore Memory: recall failed (<code>); turn continues`. The code is `aws_denied`, `aws_failed` or `timeout`.
+- **The block of text** has one line of JSON for each record. A line break in a record stays inside its JSON text, so a record cannot add a line of its own.
+- **A proposal** has at most 16,000 characters, counted in Unicode code points. Its `requestIdentifier` is the SHA-256 of the person, the project, the text and the time. The `clientToken` is the SHA-256 of the request without the token, as JSON with sorted keys.
+
+## The review
+
+Approve moves a proposal to the shared namespace of the project. Reject moves it to the rejected namespace of its person. Each is one `BatchUpdateMemoryRecords` call. The core copies and deletes nothing.
+
+- **The proposer is needed.** Show, approve and reject take the `actorId` of the proposer, look only into `/project/<projectId>/proposals/<actorId>/`, and find the record id there. The id alone is not enough, because [the store lists one exact namespace](../../docs/shared-memory-live-proof.md#a-list-matches-one-exact-namespace). Another proposer gives `proposal_missing`. An id outside the rule gives `config` before any call.
+- **The list** has 100 records on a page and at most 10 pages. It keeps a record only when its one namespace is that of a proposal, and with an `actorId`, of that person. `listProposals` without an `actorId` asks for `/project/<projectId>/proposals/`, and the live store answers with no record. Only `proposals list` without `--actor` does that. The config has no list of the members, so the maintainer names each one.
+- **The move** sends the id, the time, `sourceNamespaces`, `namespaces` and all metadata, but no `content`. The metadata are the seven keys of the proposal and the keys of the review. `actorId` and `projectId` come from the namespace, not from what the proposer wrote. Each other key is dropped.
+
+### The review ledger
+
+The ledger is a private file of the maintainer with the text of each reviewed record. The default is `~/.local/state/agentcore-memory/review-ledger.jsonl`, or below `XDG_STATE_HOME` when it is set. `ledgerPath` in the config names another file.
+
+- It has one line of JSON for each entry, and the core only adds lines. The file has mode 0600, in a folder that the core makes with 0700.
+- Choose a path outside every repository. The core refuses only two Git work trees, that of the current folder and that of this package, except below `.local/` at their top.
+- A move writes a line before the call (`approve` or `reject`) and one after it (`approve-done` or `reject-done`). Both have `sourceNamespace` and `targetNamespace`.
+- When the first line fails, nothing moves. When the second one fails, the move is done, and the core logs it. A later move of the same record logs that the second line is missing.
+- A broken line fails with the code `ledger`.
 
 ## The CLI
 
+Run it in the root of the clone, with Node `>=24.0.0 <25`. The commands that call AWS need the AWS package, so install it first:
+
 ```sh
+npm --prefix packages/agentcore-memory-core ci --ignore-scripts
 node packages/agentcore-memory-core/bin/agentcore-memory.mjs --help
 node packages/agentcore-memory-core/bin/agentcore-memory.mjs scope --registry packages/agentcore-memory-core/tests/fixtures/registry.example.json --person bruno
 ```
 
-| Command | Does |
+| Command | What it does |
 | --- | --- |
-| `resolve-project [--cwd <dir>]` | Prints the project resolution as JSON. |
-| `recall --query <text> [--project <id>]` | Prints the context block. It prints nothing without records. |
-| `propose (--text <text> \| --file <path>) [--project <id>]` | Shows the preview, asks `y/N`, writes, prints the result as JSON. |
-| `proposals list --project <id> [--actor <id>]` | Prints one JSON line per proposal. `--actor` lists the one proposals namespace of that member: the live form. Without `--actor` the live store returns no record. |
-| `proposals show --project <id> --actor <id> --id <recordId>` | Prints one proposal of the proposer `--actor`. |
-| `proposals approve --project <id> --actor <id> --id <recordId> [--reason <text>]` | Shows the preview with the source and the target namespace, asks `y/N`, moves the record to the shared namespace. |
-| `proposals reject --project <id> --actor <id> --id <recordId> --reason <text>` | Shows the preview with the source and the target namespace, asks `y/N`, moves the record to the rejected namespace of its actor. |
-| `scope --registry <file> --person <actorId>` | Prints the identity scope and the person config as JSON. No AWS call, no config. |
+| `resolve-project [--cwd <dir>]` | Prints the project as JSON |
+| `recall --query <text> [--project <id>]` | Prints the block of text, or nothing without a record. It sends the query to AWS |
+| `propose (--text <text> \| --file <path>) [--project <id>]` | Shows the preview, asks, writes, and prints the result as JSON |
+| `proposals list --project <id> [--actor <id>]` | Prints one line of JSON for each proposal of the member `--actor`. Without `--actor`, the live store gives none |
+| `proposals show --project <id> --actor <id> --id <recordId>` | Prints one proposal |
+| `proposals approve --project <id> --actor <id> --id <recordId> [--reason <text>]` | Shows the preview with both namespaces, asks, and moves the record to the shared namespace |
+| `proposals reject --project <id> --actor <id> --id <recordId> --reason <text>` | The same, into the rejected namespace of the proposer |
+| `scope --registry <file> --person <actorId>` | Prints the scope and the config of a person as JSON. It needs no config and calls no AWS |
 
-`--actor` names the proposer: the `actorId` of a line of `proposals list`. Show, approve and reject without `--actor` are a usage error. `--config <file>` sets the config file for one run. The preview and the question go to standard error. The result goes to standard output. The question reads one line from the terminal. Without a terminal the answer is no, and no flag skips the question, so an agent cannot confirm through a pipe. An error prints one line `agentcore-memory: <code>` and exits with 1. A usage error exits with 2.
+- `--actor` names the proposer, the `actorId` in a line of `proposals list`. `--config <file>` names the config for one run.
+- **The question** `y/N` reads one line from the terminal. Without a terminal the answer is no, and no flag skips the question. So an agent cannot confirm through a pipe.
+- The preview and the question go to standard error, the result to standard output. An error prints one line `agentcore-memory: <code>` and ends with 1. Wrong use ends with 2.
 
 ## The live store
 
 ### The lag of the list index
 
-The list index of the store lags one to five minutes behind a write (rounds 2 to 4 of the live proof). Show, approve and reject find the proposal through a list. So right after a propose, `proposals show`, `proposals approve` and `proposals reject` print `agentcore-memory: proposal_missing`. Right after a move, a list of the proposals namespace still shows the record, and a list of the target namespace does not show it yet. Wait a few minutes and run the command again. The security document names the whole effect in [the lag of the list index](../../docs/shared-memory-security.md#the-lag-of-the-list-index). Not verified: the upper bound of five minutes; the longest measured lag was about two minutes.
+A new proposal is missing in the list for some minutes. Show, approve and reject then print `agentcore-memory: proposal_missing`. After a move, the old list still has the record for a while, and the new one does not have it yet. Wait and run the command again. [The live proof](../../docs/shared-memory-live-proof.md#the-lag-of-the-list-index) has the measured times.
 
 ### The store keys
 
-The store adds keys of its own to the metadata of each record. A list and a retrieve return two of them as text values: `x-amz-agentcore-memory-recordType` (`BASE`) and `x-amz-agentcore-memory-strategyType` (`NONE`). The core keeps each metadata value of text type, so the two keys reach the recall block, the lines of `proposals list`, the preview of approve and reject, and the intent line of the ledger. A move does not send them: its map holds the seven propose keys and the review keys only. The store keeps its four keys after a move: the two above, `x-amz-agentcore-memory-createdAt` and `x-amz-agentcore-memory-updatedAt`. Rounds 0 to 3 of the live proof show these facts; the preview part comes from the code. See [the store keys](../../docs/shared-memory-security.md#the-store-keys).
+The store adds [keys of its own](../../docs/shared-memory-live-proof.md#the-store-keys) to the metadata of each record, for example `x-amz-agentcore-memory-recordType`. The core keeps each value of type text. So two of them show in the recall, in the lines of `proposals list`, in the preview of a review, and in the first ledger line. A move does not send them, and the store keeps its own.
 
-## The example people
+## Tests and dependencies
 
-The tests and the documentation use four fake people: Alice (`alice`, owner, maintainer of `example-project`), Bruno (`bruno`, member of `example-project`, maintainer of `example-site`), Chen (`chen`, member of both) and Dana (`dana`, member of `example-project`). The e-mail domain of the examples is `example.com`.
-
-## Dependencies
-
-`package.json` pins `@aws-sdk/client-bedrock-agentcore` to an exact version, with a lock file. The Pi extension has no SDK dependency of its own; it uses the SDK of the core. Run:
+`package.json` pins `@aws-sdk/client-bedrock-agentcore` to one exact version, also for the Pi extension, which has no AWS package of its own. After the install step of [the CLI](#the-cli), run:
 
 ```sh
-npm --prefix packages/agentcore-memory-core ci --ignore-scripts
 node --test packages/agentcore-memory-core/tests/
 ```
 
-Node `>=24.0.0 <25`, as the kit requires. The tests use fake clients. They need no AWS credential and no network.
+The tests use invented clients, and need no login and no network. [The live proof](../../docs/shared-memory-live-proof.md) ran recall, propose, show, approve and reject on the real store, and lists what is not verified.
 
-The live proof ran the core against the live store. Recall worked in round 0, propose in round 1, show and approve with the proposer in round 2, and reject with the proposer in round 3. The move with `sourceNamespaces` passed under the namespace condition key, and an update without `content` kept the text (round 2). A call with a deleted key gives `recall failed (aws_failed)` on each namespace and no record (round 4).
-
-Not verified: whether the metadata map of an update replaces or merges the stored map. The move sends the whole map of the proposal, so both forms give the same keys.
+The tests use [the example people](../../docs/shared-memory-interactions.md#the-example-people).

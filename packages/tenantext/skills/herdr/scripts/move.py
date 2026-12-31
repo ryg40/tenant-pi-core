@@ -673,7 +673,7 @@ def make_plan(opts, fresh, first=None):
     plan["labels"] = new_labels(plan, terminals)
     plan["name"] = new_name(plan)
     plan["resume"] = f"cd {shlex.quote(plan['cwd'])} && " + shlex.join(
-        spawn.launch_argv({}, plan["program"], plan["args"], plan["cwd"], plan["env"]))
+        spawn.launch_argv({}, plan["program"], plan["args"], plan["env"]))
     if plan.get("unknown_arguments"):
         print("move.py: to move the session by hand, end the agent, then run this command with the missing arguments in a "
               f"terminal of herdr-core:\n  {plan['resume']}", file=sys.stderr)
@@ -740,7 +740,7 @@ def start_terminal(plan):
     """(address, answer of `hc run`) of the new terminal. RuntimeError only when `hc run` certainly started nothing: the
     program hc did not start, or its error is one of RUN_REFUSALS. After each other answer or exception the terminal can
     exist, so it is looked up by a label of its own; (None, why) when it does not show up."""
-    program = spawn.app_command({}, plan["program"], plan["args"], plan["cwd"], plan["env"])
+    program = spawn.app_command({}, plan["program"], plan["args"], plan["env"])
     mark = uuid.uuid4().hex
     run = spawn.terminal_run(plan["name"], plan["cwd"], dict(plan["labels"], **{"skill.move": mark}), "--no-parent", "--no-notify")
     try:

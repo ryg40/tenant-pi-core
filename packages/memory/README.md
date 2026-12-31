@@ -1,89 +1,56 @@
-# memory
+# The memory viewer
 
-The memory viewer of the tenant-pi kit: a read-only web app that shows the memories of several agent memory systems in one place. It has a global view across all systems and a view for each system.
+The memory viewer is a web page that shows the memories of several agent memory systems in one place. It is the kit module `memory`. This page is for a user who installs it and connects a memory system. The viewer only reads, with [one exception](#read-only).
 
-In the kit it is the optional module `memory`: the section `/memory/` of servr, the local server of `packages/servr`, beside Artifactr and Walkr. `servr start` starts it, and `servr off` stops it. It listens on `127.0.0.1` only. Nothing that it reads leaves your computer.
+servr, the local server of the kit, shows the viewer at `/memory/`.
 
-| System | Adapter | What one entry is | Guide |
-| --- | --- | --- | --- |
-| OpenViking | `lib/adapters/openviking.mjs` | One memory file | [OpenViking](docs/sources/openviking.md) |
-| okknow (OpenKnowledge) | `lib/adapters/okknow.mjs` | One page of the knowledge base | [okknow](docs/sources/okknow.md) |
-| llm-wiki | `lib/adapters/llmwiki.mjs` | One wiki page of the vault | [llm-wiki](docs/sources/llm-wiki.md) |
-| hermes-memory | `lib/adapters/hermes.mjs` | One row of the store, or one memory file | [hermes-memory](docs/sources/hermes-memory.md) |
-| AgentCore memory | `lib/adapters/agentcore.mjs` | One memory record | [AgentCore](docs/sources/agentcore.md) |
+## Install
+
+You need Node 24 or later, and `npm` when a dependency is missing.
+
+Warning: an upgrade turns off each AWS row that you leave out of `--with`. Read [the conditions of an upgrade](../../docs/guides/optional-modules.md#before-an-upgrade) first.
+
+Run this from the root of the clone. Replace `<name>` with your profile, `bash` with your shell, and `<your other modules>` with the modules and AWS rows that you use now:
+
+```sh
+./install.sh --upgrade <name> --shell bash --with servr,memory,<your other modules>
+```
+
+Then follow [the guide of the memory viewer](../../docs/guides/memory-viewer.md#use-the-memory-viewer) to the first start of servr. Without a settings file, the page shows invented sample data and says so. It then asks no memory system.
+
+## Connect a memory system
+
+Do [Add a source](docs/add-a-source.md). A source is one connection to one memory system.
+
+| System | Type in the settings file | One entry of the page is |
+| --- | --- | --- |
+| [OpenViking](docs/sources/openviking.md) | `openviking` | One memory file |
+| [okknow (OpenKnowledge)](docs/sources/okknow.md) | `okknow` | One page of the knowledge base |
+| [LLM Wiki](docs/sources/llm-wiki.md) | `llmwiki` | One page of the wiki |
+| [Hermes](docs/sources/hermes-memory.md) | `hermes` | One row of the database, or one entry of a memory file |
+| [AgentCore Memory](docs/sources/agentcore.md) | `agentcore` | One memory record |
+
+[When a source shows an error](docs/add-a-source.md#when-a-source-shows-an-error) explains the messages.
+
+## What leaves the computer
+
+- **Your search text** goes to the server of each source that you search. That can be another computer, or AWS. A source of local files gets it only on this computer.
+- **The login of a source** goes only to the server of that source.
+- **Your memories** go only to the browser in which you open the page. An approved or rejected record moves inside AWS.
+- **The log of servr** has the path of each request, [without your search text](../../docs/guides/privacy-memory.md#memory).
 
 ## Read-only
 
-The app is read-only toward every memory system. It sends no write, update or delete call, and it opens each file and each database for reading only. `node check-readonly.mjs` checks the sources for this rule, and the unit tests run it.
+The viewer sends no call that writes, changes or deletes a memory, and it opens files and databases for reading only. The unit tests check the code for this rule.
 
-One exception exists, and the owner approved it: an AgentCore source with a `review` setting lets a person approve or reject a proposed record. That is the record move of `lib/adapters/agentcore-review.mjs` ([AgentCore: review](docs/sources/agentcore.md#review)). Add no other write.
-
-Memory content is private. Use only the synthetic records of `sample/` in a test, a screenshot or a document.
+The owner approved one exception: in an AgentCore source with the setting `review`, you can approve or reject a proposed record. That moves the record. See [the review](docs/sources/agentcore.md#review).
 
 ## How the module runs
 
-servr, the local server of `packages/servr`, starts `node server.mjs --child` as its child process (`server/memory_front.py` there) and passes the paths below `/memory/` to it.
+`servr start` starts the viewer as a child process, and `servr off` stops it.
 
-- The child binds `127.0.0.1` with a free port. It has no sign-in of its own in this mode. The parent writes a secret of this start to the standard input of the child, and each request must carry it in the header `X-Tenant-Servr-Parent`. Only the pass of the parent adds that header; a browser never gets the secret. A request without it gets 401, the health check too.
-- The child ends when its standard input closes, so it never runs without its parent.
-- The pass sends only the page, its files and the API routes that the page uses, to this child only. See `packages/servr/README.md`.
-- The page uses relative addresses, so it works below `/memory/` and at `/` of a standalone run.
-- The module needs Node 24 or later and `npm ci --omit=dev --ignore-scripts` in this folder (`install.sh --with memory` of the kit runs it). When one of them is absent, the local server still starts, and the page `/memory/` says in one sentence what is missing.
+- The viewer listens only on `127.0.0.1`, on a free port. It has no login of its own: it answers only servr, by [a secret that no browser gets](../servr/docs/web-app.md#the-memory-section).
 
-## The settings file
+Warning: with a settings file, the page shows private memory. It is behind [the login of servr](../../docs/guides/servr-reference.md#the-login-of-servr) or its local token for commands. On Linux, servr also accepts only a connection of your own user. Keep servr on `127.0.0.1`.
 
-The sources come from one file of your user, outside the repository:
-
-```text
-~/.config/tenant-servr/memory-sources.json
-```
-
-- With no such file, the app shows the synthetic sample data of `sample/`, and a line at the top of the page says so. It then sends no request to a memory system.
-- The file must be a regular file of your user with mode 0600. The module refuses another mode with one sentence on the page.
-- The file holds no credential value. Each credential is the path of its own file with mode 0600: `apiKeyFile` of an OpenViking source, `credentialFile` of an okknow source. A field that holds a value (`apiKey`, `token`, `password` and the like) stops the start. The module reads no credential from an environment variable.
-- An AgentCore source names a sign-in profile of the AWS configuration of your user; see its guide.
-- [`config/sources.example.json`](config/sources.example.json) shows each field with neutral values. `"mode": "sample"` shows the sample data of one source, and `"mode": "off"` leaves a source out.
-- After a change of the file, run `servr off` and `servr start`.
-
-```sh
-mkdir -p ~/.config/tenant-servr/memory-secrets
-chmod 700 ~/.config/tenant-servr/memory-secrets
-cp packages/memory/config/sources.example.json ~/.config/tenant-servr/memory-sources.json
-chmod 600 ~/.config/tenant-servr/memory-sources.json
-```
-
-Warning: with real sources the page shows private memory. servr requires an admin session or its local CLI token before it passes a request to `/memory/`. Linux also checks that the client socket belongs to the server user. Keep the server on `127.0.0.1`.
-
-## Layout
-
-| Path | Content |
-| --- | --- |
-| `server.mjs` | The entry point. The comment at the top gives the flags of the child mode and of a standalone run. |
-| `lib/hub.mjs` | The hub: the global overview, the recent list and the search over several sources. |
-| `lib/adapters/` | One adapter for each source type, plus the sample adapter. |
-| `lib/web.mjs` | The Host guard, the parent secret, the headers and the JSON API. |
-| `lib/config.mjs` | The settings file and the credential files. |
-| `ui/` | The browser UI. No framework and no `innerHTML`. |
-| `sample/` | Synthetic records for sample mode. |
-| `docs/design.md` | The design of the UI. |
-| `tests/` | The unit tests. `tests/browser/` holds a manual browser check for a standalone sample server. |
-
-## Checks
-
-```sh
-cd packages/memory
-node --test 'tests/*.test.mjs'   # the unit tests; they need no network
-node check-readonly.mjs          # the read-only guard
-```
-
-A standalone sample run, without the local server and without a sign-in, for work on the UI:
-
-```sh
-node server.mjs --sample --no-auth --port 8795
-```
-
-`--no-auth` works only on a loopback address. Stop the server with Ctrl-C.
-
-## Where it comes from
-
-The viewer was a separate container app with its own sign-in. In the kit it is a local module with no container, no proxy and no separate sign-in.
+[The Memory section of servr](../servr/docs/web-app.md#the-memory-section) says which requests servr passes on. [Maintain the memory viewer](docs/maintenance.md) is for a person who changes the code.

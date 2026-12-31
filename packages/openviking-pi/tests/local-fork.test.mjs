@@ -1,4 +1,4 @@
-// The tenant-pi kit changed this file: Local test home. See ../README.md.
+// The tenant-pi kit changed this file: Local test home and the destination of queued text. See ../README.md.
 /** The local fork's defaults, end to end: the extension against a fake server. */
 
 // First: the modules below read the home as they load.
@@ -7,7 +7,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { createServer } from "node:http";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -22,36 +22,44 @@ registerHooks({
 
 const requests = [];
 let sessionStatus = 200;
-const server = createServer(async (req, res) => {
+let messageStatus = 200;
+const serve = async (req, res) => {
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
   const body = Buffer.concat(chunks).toString("utf8");
-  requests.push({ method: req.method, url: req.url, body: body ? JSON.parse(body) : null });
-  const refused = req.url.includes("auto_create=true") && sessionStatus !== 200;
-  res.writeHead(refused ? sessionStatus : 200, { "content-type": "application/json" });
+  requests.push({ server: req.socket.localPort, method: req.method, url: req.url, body: body ? JSON.parse(body) : null });
+  const status = req.url.includes("auto_create=true") ? sessionStatus : /\/messages/.test(req.url) ? messageStatus : 200;
+  const refused = status !== 200;
+  res.writeHead(status, { "content-type": "application/json" });
   res.end(JSON.stringify(refused ? { status: "error", error: { message: "refused" } } : { status: "ok", result: {} }));
-});
-await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+};
+const server = createServer(serve);
+const otherServer = createServer(serve);
+for (const one of [server, otherServer]) await new Promise((resolve) => one.listen(0, "127.0.0.1", resolve));
+const address = (one) => `http://127.0.0.1:${one.address().port}`;
 const dir = mkdtempSync(join(tmpdir(), "ov-pi-local-fork-"));
 for (const name of Object.keys(process.env)) if (/^(OV_|OPENVIKING_)/.test(name)) delete process.env[name];
 Object.assign(process.env, {
   OPENVIKING_CREDENTIAL_SOURCE: "env",
-  OPENVIKING_URL: `http://127.0.0.1:${server.address().port}`,
+  OPENVIKING_URL: address(server),
   OPENVIKING_API_KEY: "pi-local-fork-key",
   OPENVIKING_CLI_CONFIG_FILE: join(dir, "ovcli.conf"),
   OPENVIKING_CONFIG_FILE: join(dir, "ov.conf"),
 });
 const { default: extension } = await import("../index.ts");
+const { loadLocalConfig } = await import("../config.ts");
+const { enqueue, listPending } = await import("../shared/pending-queue.mjs");
 
 after(async () => {
-  server.closeAllConnections();
-  await new Promise((resolve) => server.close(resolve));
+  for (const one of [server, otherServer]) {
+    one.closeAllConnections();
+    await new Promise((resolve) => one.close(resolve));
+  }
   rmSync(dir, { recursive: true, force: true });
 });
 
 let boots = 0;
-async function boot(settings, branch) {
-  const pendingDir = join(dir, `pending-${boots}`);
+async function boot(settings, branch, pendingDir = join(dir, `pending-${boots}`)) {
   process.env.OPENVIKING_HOOK_STATE_DIR = join(dir, `state-${boots}`);
   process.env.OPENVIKING_PENDING_DIR = pendingDir;
   writeFileSync(process.env.OPENVIKING_CLI_CONFIG_FILE, JSON.stringify({ plugin: { pi: { mcpEnabled: false, ...settings } } }));
@@ -75,7 +83,7 @@ async function boot(settings, branch) {
     prompt: () => fire("before_agent_start", { prompt: "hello", systemPrompt: "BASE" }),
     turnEnd: () => fire("turn_end"),
     compact: () => fire("session_before_compact", { preparation: { firstKeptEntryId: "u1", tokensBefore: 1 } }),
-    queued: () => { try { return readdirSync(pendingDir); } catch { return []; } },
+    queued: () => { try { return readdirSync(pendingDir, { recursive: true }).filter((name) => /\.(json|processing)$/.test(name)); } catch { return []; } },
   };
 }
 
@@ -144,4 +152,69 @@ test("a session the server refuses fails closed, and the next prompt tries again
   await session.turnEnd();
   assert.ok(requests.some((r) => r.method === "GET" && r.url === `/api/v1/sessions/${session.sessionId}?auto_create=true`));
   assert.deepEqual(sentMessages().map((m) => m.turn_id), ["u1", "a1", "a2"]);
+});
+
+test("queued text goes only to the server, account, user and auth mode it was made for", async (t) => {
+  const connect = (url, account = "", user = "", mode = "") => Object.assign(process.env, {
+    OPENVIKING_URL: url, OPENVIKING_ACCOUNT: account, OPENVIKING_USER: user, OPENVIKING_AUTH_MODE: mode,
+  });
+  t.after(() => {
+    messageStatus = 200;
+    connect(address(server));
+  });
+  const pending = join(dir, "pending-destination");
+  connect(address(server), "team", "one");
+  messageStatus = 503;
+  const first = await boot({}, BRANCH, pending);
+  await first.prompt();
+  await first.turnEnd();
+  messageStatus = 200;
+
+  for (const other of [
+    [address(otherServer), "team", "one"], [address(server), "team", "two"], [address(server), "else", "one"],
+    [address(server), "team", "one", "api_key"],
+  ]) {
+    connect(...other);
+    await (await boot({}, [], pending)).prompt();
+    assert.ok(requests.length > 0, "the other connection works");
+    assert.deepEqual(sentMessages(), [], "another destination gets nothing");
+  }
+
+  // A new key for the same server and user still finds the text.
+  connect(address(server), "team", "one");
+  const key = process.env.OPENVIKING_API_KEY;
+  process.env.OPENVIKING_API_KEY = `${key}-2`;
+  t.after(() => { process.env.OPENVIKING_API_KEY = key; });
+  await (await boot({}, [], pending)).prompt();
+  assert.deepEqual(sentMessages().map((m) => m.turn_id), ["u1", "a1", "a2"]);
+  assert.ok(requests.every((r) => r.server === server.address().port));
+});
+
+test("an entry with no known destination is not sent, and the age limit removes old text of every destination", async (t) => {
+  t.after(() => { process.env.OPENVIKING_URL = address(server); });
+  const pending = join(dir, "pending-age");
+  process.env.OPENVIKING_PENDING_DIR = pending;
+  process.env.OPENVIKING_URL = address(otherServer);
+  const other = { pendingDir: loadLocalConfig(dir).pendingDir };
+  const flat = { pendingDir: pending };
+  const old = Date.now() - 8 * 24 * 60 * 60 * 1000;
+  for (const place of [other, flat]) {
+    await enqueue("addMessage", "fresh", { role: "user", content: "fresh" }, place);
+    await enqueue("addMessage", "old", { role: "user", content: "old" }, { ...place, createdAt: old });
+  }
+
+  process.env.OPENVIKING_URL = address(server);
+  await (await boot({}, [], pending)).prompt();
+  assert.deepEqual(sentMessages(), []);
+  for (const place of [other, flat]) assert.deepEqual((await listPending(place)).map((p) => p.entry.sessionId), ["fresh"]);
+});
+
+test("the age limit does not touch the folder of another program below the queue folder", async () => {
+  const pending = join(dir, "pending-foreign");
+  const foreign = join(pending, "0123456789abcdef");
+  mkdirSync(foreign, { recursive: true });
+  writeFileSync(join(foreign, "settings.json"), "{}");
+  await (await boot({}, [], pending)).prompt();
+  assert.ok(requests.length > 0, "the session started");
+  assert.ok(existsSync(join(foreign, "settings.json")));
 });

@@ -132,6 +132,18 @@ test("rotate creates the second key into a new file and prints the delete comman
   assert.match(again.err, /has 2 access keys; rotation needs exactly one/);
 });
 
+test("rotate --apply works for a person whose policy is above the limit", async () => {
+  const s = setup();
+  assert.equal((await apply(s, "provision", "dana")).code, 0);
+  for (let n = 0; n < 6; n += 1) {
+    s.registry.value.projects.push({ projectId: `long-project-name-number-${n}`, maintainers: ["dana"], members: ["dana"] });
+  }
+  assert.equal((await apply(s, "provision", "dana")).code, 1, "the policy is above the limit");
+  const result = await apply(s, "rotate", "dana");
+  assert.equal(result.code, 0, result.err);
+  assert.equal(s.iam.users.get("pi-memory-person-dana").keys.length, 2);
+});
+
 test("check reports no difference after provisioning, then each difference", async () => {
   const s = setup();
   const registry = JSON.parse(s.registry.read());

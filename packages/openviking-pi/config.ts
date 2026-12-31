@@ -1,4 +1,5 @@
-// The tenant-pi kit changed this file: Archive overviews by default and the MCP tool-call timeout type. See README.md.
+// The tenant-pi kit changed this file: Archive overviews by default, the MCP tool-call timeout type and the queue folder of the destination. See README.md.
+import { destinationPendingDir } from "./lib/pending-destination.mjs";
 import { loadCredentialFiles, readManifestVersion } from "./shared/credentials.mjs";
 import { toMcpProxyConfig } from "./shared/mcp-proxy-config.mjs";
 import { buildPluginConfig, resolveSettings } from "./shared/plugin-config.mjs";
@@ -60,6 +61,8 @@ export interface OVConfig {
   bypassSessionPatterns: string[];
   logLevel: "silent" | "error" | "info";
   debugLogPath: string;
+  /** The pending queue folder of this server, account, user and auth mode; set by `loadLocalConfig()`. */
+  pendingDir?: string;
 }
 
 /**
@@ -98,7 +101,8 @@ export function loadConfig(cwd: string = process.cwd()): OVConfig {
  * OpenViking replace Pi's native history implicitly, so takeover runs only when
  * some layer (env, workspace, ovcli.conf, ov.conf) asks for it. The archive
  * overview stays in the prompt after a resume or compaction unless a layer sets
- * `resumeArchiveInject`, as before upstream 0.4.21 turned it off. `loadConfig()`
+ * `resumeArchiveInject`, as before upstream 0.4.21 turned it off. `pendingDir`
+ * keeps queued text with the destination it was made for. `loadConfig()`
  * stays equal to the shared loader, which memory-plugin-shared's parity test
  * checks.
  */
@@ -107,6 +111,7 @@ export function loadLocalConfig(cwd: string = process.cwd()): OVConfig {
   const configured = configuredSettings(cwd);
   return {
     ...config,
+    pendingDir: destinationPendingDir(config),
     takeoverEnabled: configured.has("takeoverEnabled") ? config.takeoverEnabled : false,
     resumeArchiveInject: configured.has("resumeArchiveInject") ? config.resumeArchiveInject : true,
   };

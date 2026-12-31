@@ -9,6 +9,7 @@ Usage: duty.py add --kind KIND --text TEXT [--id NAME] [--then TEXT] [--until TE
        duty.py list [NAME] [--all] [--json]
        duty.py check [--duty NAME] [--then TEXT]
        duty.py newest SPACE --pane ADDRESS --created MS
+       duty.py notes [on|off]
 
 The rows are in the task ledger file of the space, under the key `duties`. delegate.py --then (in Pi: `then` of
 herdr_spawn and herdr_watch_start) writes the duty of a task in the same write as the task.
@@ -43,9 +44,17 @@ newest  when did the newest text come in at the prompt of SPACE? For `commandr o
         and MS (`created_ms` of `hc get`) name the coordinator pane. It prints one JSON object with times and counts, never a
         text: `now` and `newest` in Unix seconds, `texts`, `open`, `missed`, and `unknown`, the cause when the time is not
         known. It writes nothing.
+notes   show, or with on or off set, the switch of the owner for what `word` writes, for each harness and each space of this
+        user on this machine. Without a change the notes are on. It works in each shell. Off: `word` writes no text and no
+        missed note, and `newest` gives no time; the rows that are there stay, and each other command works as before.
+        On again: only a coordinator in a terminal that is created later writes notes, for example after a handoff. A
+        terminal that was there writes none until its end, also after a restart of the program in it, and `newest` gives
+        no time for it. When the switch (duty-notes.json in the state folder) cannot be read, `word` writes nothing and
+        `newest` gives no time.
+        Set it only when the owner says so.
 
 No command deletes a row. A closed row leaves the file 14 days after its close; an open one never leaves. Each command
-except list and newest needs a live coordinator of the space. The handoff guard is checked before the ledger lock and under it.
+except list, newest and notes needs a live coordinator of the space. The handoff guard is checked before the ledger lock and under it.
 Exit codes: 0 done | 2 usage, a refused change, a caller with no authority, or a ledger error: nothing was written.
 """
 import argparse
@@ -60,7 +69,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _common import (DUTY_KINDS, DUTY_LIMITS, EDITION_HARNESSES, DutyRefused, HandoffRefused, LedgerError,  # noqa: E402
                      duty_add, duty_damage, duty_for_step, duty_name, duty_open, duty_rows, duty_then, duty_value, duty_writer,
                      handoff_recheck, ledger_locked, ledger_read, ledger_update, refuse_handoff, require_backend, require_handoff_ready)
-from owner_words import drop_missed, missed, newest_typed, record  # noqa: E402
+from owner_words import NOTES, drop_missed, missed, newest_typed, notes_line, notes_switch, record, set_notes  # noqa: E402
 from watch import bounded, caller, fail, ready  # noqa: E402
 
 if __doc__:  # python -OO removes it. edition_doc would cut the text of the commands.
@@ -105,6 +114,8 @@ def parse(argv):
     newest.add_argument("space")
     newest.add_argument("--pane", required=True)
     newest.add_argument("--created", required=True, type=int)
+    notes = commands.add_parser("notes", allow_abbrev=False)
+    notes.add_argument("value", nargs="?", choices=NOTES)
     return parser.parse_args(argv)
 
 
@@ -196,7 +207,7 @@ def line_of(value):
     return bounded(" ".join(str(value or "").split()), LINE_CHARS)
 
 
-def list_rows(space, args):
+def list_rows(space, args, created_ms):
     data = ledger_read(space)
     rows, damaged = duty_rows(data), duty_damage(data)
     if args.name:
@@ -206,13 +217,18 @@ def list_rows(space, args):
         return
     if damaged:
         print(f"damaged rows, not shown: {', '.join(damaged)}. Repair them in the ledger file by hand.", file=sys.stderr)
+    silent = notes_line(created_ms)
     shown = sorted((row for row in rows.values() if args.all or not row.get("closed")), key=lambda r: r.get("at") or 0)
     if args.json:
         print(json.dumps(shown))
+        if silent:
+            print(silent, file=sys.stderr)
         for note in missed(space):
             print(f"no row for a typed text: {json.dumps(note)}", file=sys.stderr)
         return
     print(f"Duty book of the space {space}: {sum(not r.get('closed') for r in rows.values())} open")
+    if silent:
+        print(silent)
     for row in shown:
         def line(field):
             return line_of(row.get(field))
@@ -225,9 +241,14 @@ def list_rows(space, args):
               + (" | from a hook: no proof" if row.get("auto") else ""))
     for note in missed(space):
         at = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(note["at"]))
+        if "why" not in note:
+            print(f"- {note['id']} [no row] a typed text at {at} can be missing. When you are not sure what the owner said, "
+                  f"ask. Then: close {note['id']} --proof none")
+            continue
         print(f"- {note['id']} [no row] a typed text at {at} in {note.get('pane')} is not in the book: {line_of(note.get('why'))}"
-              f" | read it in {note.get('transcript') or 'the transcript of that pane'}, add it with `add --kind word`, "
-              f"then: close {note['id']} --proof none")
+              + (" | do not add it: when you need it, ask the owner, " if silent else
+                 f" | read it in {note.get('transcript') or 'the transcript of that pane'}, add it with `add --kind word`, ")
+              + f"then: close {note['id']} --proof none")
 
 
 def show_newest(args):
@@ -238,16 +259,32 @@ def show_newest(args):
     print(json.dumps({"now": time.time(), **found}))
 
 
+def switch_notes(value):
+    if value:
+        try:
+            set_notes(value)
+        except OSError as exc:
+            raise DutyRefused(f"cannot write the switch of the notes: {exc}") from exc
+    state, at = notes_switch()
+    print(f"notes of typed texts: {state}")
+    if state == "on" and at:
+        print("Only a coordinator in a terminal that was created after "
+              f"{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(at))} writes them. A handoff creates a new terminal. A restart "
+              "of the program in an older terminal is not enough.")
+
+
 def main():
     args = parse(sys.argv[1:])
+    if args.command == "notes":
+        return switch_notes(args.value)
     if args.command == "newest":
         return show_newest(args)
     if args.command == "word":
         return record(args)
     found = require_backend("duty", core=True)
     if args.command == "list":
-        _, space = caller(found)
-        return list_rows(space, args)
+        me, space = caller(found)
+        return list_rows(space, args, me.get("created_ms"))
     require_handoff_ready(found, "duty")
     me, space = caller(found)
     problem = duty_writer(me, space)

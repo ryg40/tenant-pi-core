@@ -218,4 +218,5 @@ PY
 }
 cli_link herdr-role-set scripts/role_set.py
 cli_link herdr-place scripts/place.py
+cli_link model-place scripts/model_place.py
 echo "Start a new session, or run /reload in pi, to load the skill."

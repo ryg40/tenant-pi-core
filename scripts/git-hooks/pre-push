@@ -5,9 +5,11 @@
 # A secret or a policy finding refuses the push. A host value refuses a push
 # of the branch portable, portable-core, portable-core/*, or of a tag
 # portable/* or core/*, and a push to a remote ref with such a name; for
-# other refs it prints a warning. The level does not change the range: also
-# for a portable ref the scan covers the commits that the remote does not
-# have.
+# other refs it prints a warning. A push with such a ref is also refused when
+# the local deny list is missing or holds no pattern: the scan then finds no
+# private name. scripts/scan.sh holds the list of these refs. The level does
+# not change the range: also for a portable ref the scan covers the commits
+# that the remote does not have.
 # scripts/publish_portable.py pushes the local branch portable to the remote
 # branch main, so the local ref and the remote ref both set the level.
 
@@ -36,6 +38,10 @@ level=warn
 # across refs can hide commits that another ref sends.
 while read -r local_ref local_sha remote_ref remote_sha; do
     case $local_sha in *[!0]*) ;; *) continue ;; esac # a delete sends no commit
+    ref_level=$(sh "$scan" ref-level "$local_ref" "$remote_ref" </dev/null) || {
+        echo "pre-push: scripts/scan.sh gives no level for the ref; push refused" >&2
+        exit 1
+    }
     if case $remote_sha in *[!0]*) false ;; *) true ;; esac ||
         ! git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
         # A new ref, or the remote commit is not here: the commits that no
@@ -48,24 +54,15 @@ while read -r local_ref local_sha remote_ref remote_sha; do
             range="$local_sha --not --remotes=$remote"
         else
             range=$local_sha
-            for ref in "$local_ref" "$remote_ref"; do
-                case $ref in
-                    refs/heads/portable|refs/tags/portable/*|refs/heads/portable-core|refs/heads/portable-core/*|refs/tags/core/*)
-                        # A first publication of a portable ref must be clean in all of its history.
-                        echo "pre-push: no remote-tracking ref of $remote; scan all of the history of $local_ref" >&2
-                        break ;;
-                esac
-            done
+            if [ "$ref_level" = fail ]; then
+                # A first publication of a portable ref must be clean in all of its history.
+                echo "pre-push: no remote-tracking ref of $remote; scan all of the history of $local_ref" >&2
+            fi
         fi
     else
         range="$remote_sha..$local_sha"
     fi
-    for ref in "$local_ref" "$remote_ref"; do
-        case $ref in
-            refs/heads/portable|refs/tags/portable/*|refs/heads/portable-core|refs/heads/portable-core/*|refs/tags/core/*)
-                level=fail ;;
-        esac
-    done
+    [ "$ref_level" = warn ] || level=fail
     set -f
     # shellcheck disable=SC2086 # range contains Git revisions, never a URL.
     git rev-list $range >>"$work/commits" || {
@@ -74,6 +71,11 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     }
     set +f
 done
+
+if [ "$level" = fail ] && ! sh "$scan" local-list </dev/null; then
+    echo "pre-push: a release ref needs a filled local deny list; push refused (docs/secret-handling.md)" >&2
+    exit 1
+fi
 
 # --no-walk keeps the exact union, including disjoint ranges and merge commits.
 # Do not use shared negative revisions: they can subtract another ref's commits.

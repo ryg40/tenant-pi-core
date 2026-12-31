@@ -8,6 +8,8 @@ export const POLICY_LIMIT = 2048;
 export const USER_PREFIX = "pi-memory-person-";
 export const TAGS = (actorId) => [{ Key: "purpose", Value: "agentcore-memory" }, { Key: "actorId", Value: actorId }];
 const KEY = "bedrock-agentcore:namespace";
+// The source of a move: the request field `sourceNamespaces`.
+const SOURCE = "bedrock-agentcore:sourceNamespace";
 const READ = ["bedrock-agentcore:RetrieveMemoryRecords", "bedrock-agentcore:ListMemoryRecords"];
 // An account id has 12 digits. A dry run without an account counts with a value of that length.
 const ACCOUNT_LENGTH = 12;
@@ -18,9 +20,14 @@ export function memoryArn(region, account, memoryId) {
   return `arn:aws:bedrock-agentcore:${region}:${account}:memory/${memoryId}`;
 }
 
-const CONDITIONED = (patterns) => ({ "ForAllValues:StringLike": { [KEY]: [...patterns] }, Null: { [KEY]: "false" } });
+/** Each value of each key matches a pattern. `ForAllValues` is true for an absent key, so `Null` requires every key. */
+const CONDITIONED = (patterns, keys = [KEY]) => ({
+  "ForAllValues:StringLike": Object.fromEntries(keys.map((key) => [key, [...patterns]])),
+  Null: Object.fromEntries(keys.map((key) => [key, "false"])),
+});
 
-/** One policy document from one scope: `Read`, `Write` (create) and `Move` (update) statements. No delete statement. */
+/** One policy document from one scope: `Read`, `Write` (create) and `Move` (update) statements. No delete statement.
+ * `Move` checks the target and the source with the same patterns. */
 export function policyDocument(scope, resource) {
   const statements = [];
   if (scope.read.length) {
@@ -33,7 +40,7 @@ export function policyDocument(scope, resource) {
   }
   if (scope.move.length) {
     statements.push({ Sid: "Move", Effect: "Allow", Action: ["bedrock-agentcore:BatchUpdateMemoryRecords"], Resource: resource,
-      Condition: CONDITIONED(scope.move) });
+      Condition: CONDITIONED(scope.move, [KEY, SOURCE]) });
   }
   return { Version: "2012-10-17", Statement: statements };
 }

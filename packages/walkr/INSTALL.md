@@ -1,12 +1,14 @@
 # Install Walkr
 
-Walkr is a local tool with two modes: Compare (2 to 4 prepared options side by side) and Feedback (component previews, decision trees, and grill-me sessions with expandable options). Core, Double, Coinflip, Trainer, the shared GUI and hosted mode are retired since 2026-11-23; the release tag `portable/20261122-548259a` is the last release with their code.
+This page installs Walkr by itself, from a clone of this repository.
 
-This page installs Walkr from a clone of this repository. The [question list](skills/walkr-install/SKILL.md) is for an agent that installs Walkr for a user.
+- For a profile of the tenant-pi kit, use `install.sh --with walkr` of the kit instead. It links the commands and installs the skills for you. See `docs/guides/walkr.md` in the clone of the kit.
+- The [question list](skills/walkr-install/SKILL.md) is for an agent that installs Walkr for a user.
+- The [README](README.md) explains the two modes, and names the retired modes and the last release with their code.
 
 Words used below:
 
-- `<clone>`: the directory of this repository, for example `~/walkr`.
+- `<clone>`: the directory of Walkr. In a clone of the tenant-pi kit, it is `<kit clone>/packages/walkr`. In a clone that holds only Walkr, it is the clone itself.
 - `<bin>`: the directory for the command links. The default is `~/.local/bin`.
 
 ## Prerequisites
@@ -23,21 +25,22 @@ Check the version:
 node --version
 ```
 
-Run `install.sh`, or follow [the manual steps](#manual-install).
-
 ## Clone
 
-Walkr is the package `packages/walkr` of the tenant-pi kit. Clone the kit, then go to the package. `<kit clone>` is the directory of your kit clone:
+1. Clone the repository where you read this page. In most cases that is the tenant-pi kit, and the `README.md` at its top has the command.
+2. Go to the directory of Walkr. In a clone of the kit:
 
-```sh
-cd <kit clone>/packages/walkr
-```
-
-`install.sh --with walkr` of the kit links the commands and installs the skills for you; see the module guide of the kit, `docs/guides/modules.md`, section walkr. The steps below are the install of Walkr by itself.
+   ```sh
+   cd <kit clone>/packages/walkr
+   ```
 
 Keep the clone in its place. The command links point into it.
 
 ## Run install.sh
+
+Run the script in the directory of Walkr. When it cannot run, follow [the manual steps](#manual-install).
+
+The script asks where the skills go, then asks for approval. Answer `g` to use Walkr in each project: Enter chooses only the folder of Walkr.
 
 ```sh
 ./install.sh
@@ -51,7 +54,7 @@ The script does these steps, in this order:
 4. It installs the Walkr agent skills with `walkr setup`.
 5. It builds the app page with `walkr build --if-needed`. This step is optional; see [The app page](#the-app-page-optional).
 
-The script asks where the skills go, then asks for approval. It never uses `sudo`. It writes only into your home directory, `<bin>` and the clone. It stops before the first write when a link name is occupied by another target.
+The script never uses `sudo`. It writes only into your home directory, `<bin>` and the clone. It stops before the first write when a link name is occupied by another target.
 
 ### Options
 
@@ -81,7 +84,7 @@ Examples:
 
 ### Where the skills go
 
-`walkr setup` installs five skills: `walkr`, `walkr-compare`, `walkr-feedback`, `walkr-wayfinder` and `walkr-grill-me`. It removes the skills and the Pi prompts of the retired modes that an earlier setup wrote and that are unchanged; see [Commands and skills](docs/modes.md#conflicts-and-updates).
+`walkr setup` installs five skills: `walkr`, `walkr-compare`, `walkr-feedback`, `walkr-wayfinder` and `walkr-grill-me`. It also removes the skills and the Pi prompts of the retired modes, when an earlier setup wrote them and they are unchanged. See [Commands and skills](docs/modes.md#conflicts-and-updates).
 
 - Project: `<project>/.agents/skills`, Pi prompt aliases in `<project>/.pi/prompts`, and a short block in `<project>/AGENTS.md`.
 - Global: `~/.codex/skills` and `~/.agents/skills`. Global setup installs no Pi prompt aliases.
@@ -90,7 +93,11 @@ Setup stops with a conflict message when a target file is a link or was changed 
 
 ### The app page (optional)
 
-`install.sh` runs `walkr build --if-needed` as its last step. The command finds Node.js 24 by its own list (`WALKR_NODE`, the `node` on `PATH`, nvm, fnm, volta, asdf and Homebrew `node@24`), so it reads no shell startup file. It runs `npm ci` in `app/` only when the installed dependencies do not match the lock, and writes the build to `app/build/`. `--if-needed` does nothing when the current build matches the source.
+`install.sh` runs `walkr build --if-needed` as its last step. The option `--if-needed` does nothing when the current build matches the source.
+
+- The command looks for Node.js 24 in `WALKR_NODE`, the `node` on `PATH`, nvm, fnm, volta, asdf and Homebrew `node@24`. It reads no shell startup file.
+- It runs `npm ci` in `app/` only when the installed dependencies do not match the lock.
+- It writes the build to `app/build/`.
 
 The step never fails the install:
 
@@ -100,42 +107,84 @@ The step never fails the install:
 | Exit 4: no Node.js 24 or no npm | Prints one line that ends with `keeping the classic page`. |
 | Another exit | Prints the output of the build and a warning. |
 
-In each case the server serves the classic page until the switch is on and a valid build exists. To build again later, run:
+In each case the server serves the classic page until the switch is on and a valid build exists. To build again later, with `<bin>` on `PATH`, run:
 
 ```sh
 walkr build
 ```
 
-The build alone does not change the page. The switch of the app page and the fallback to the classic page are in [The app page](docs/compare.md#the-app-page-optional).
+The build alone does not change the page. The switch of the app page and the fallback to the classic page are in [The app page](docs/server.md#turn-the-app-page-on-or-off).
 
 ## First comparison
 
-Make sure that `<bin>` is on `PATH`. In an agent with the skills, ask for a comparison, or type `/walkr compare cfn options`.
+1. Make sure that `<bin>` is on `PATH`; see [`walkr: command not found`](#walkr-command-not-found).
+2. In an agent with the skills, ask for a comparison, or type `/walkr compare cfn options`.
+
 The agent prepares the options and gives you the private URL of the page. `walkr-compare --help` lists the commands; [Compare](docs/compare.md) explains the page and the request format.
 
 ## Uninstall
 
-```sh
-./install.sh --uninstall
-```
+You can have more than one Walkr install. Choose the install to remove by the way that you made it:
 
-Give the same `--bin-dir` as for the install. The script removes each link in `<bin>` that points into this clone. It keeps every other file in `<bin>`.
+- **You ran the installer of the kit** (`install.sh --with walkr`). Follow `docs/guides/modules.md` in the clone of the kit, section "Remove walkr". Use none of the steps below.
+- **You ran the `install.sh` of Walkr.** Use the steps below.
+- **You used `--skip-setup`, followed the manual steps, or a program called the setup.** Read [Other installs](#other-installs) first.
 
-The script does not remove the skills. Remove only unchanged files that Walkr setup wrote in [Where the skills go](#where-the-skills-go):
+If you do not know, look for the file `.walkr-setup.json`. A project install has it in `.pi` of the project. The kit writes it into the Pi profile, and a program can do the same. The file is a hint, not a proof.
 
-- the `SKILL.md` recorded in `.walkr-setup.json` for `walkr`, `walkr-compare`, `walkr-feedback`, `walkr-wayfinder` and `walkr-grill-me`; keep any user-owned folder and its contents,
-- the `.walkr-setup.json` file in each skill folder root of [Where the skills go](#where-the-skills-go) and in `.pi`,
-- the files `walkr.md`, `walkr-compare.md`, `walkr-feedback.md`, `walkr-wayfinder.md` and `walkr-grill-me.md` in `.pi/prompts` of a project,
-- the block between `<!-- walkr:start -->` and `<!-- walkr:end -->` in `AGENTS.md` of a project.
+When another install stays, keep the command links, the skills and the clone that it uses. Steps 1, 4 and 5 name the condition for each.
 
-Then delete the clone.
+Warning: Do not delete a clone of the tenant-pi kit to remove Walkr. Walkr is in its folder `packages/walkr`, and your Pi profiles and other links use its files.
+
+### Steps
+
+Each folder in these steps has its own `.walkr-setup.json`. It names the files that the setup wrote in that folder, with their SHA-256 hashes. "Delete the recorded files" means: delete each named file that still has its hash, then delete that `.walkr-setup.json`. Keep changed files and every other file.
+
+To remove only the command links, do step 1 and stop.
+
+1. Remove the command links, unless an install that stays uses the same `<bin>`. Run the command in `<clone>`. For `<bin>`, give the full path of the folder that has the links of this install:
+
+   ```sh
+   ./install.sh --uninstall --bin-dir <bin>
+   ```
+
+   The script removes only links that point into this clone.
+2. For a project install, delete the recorded files in `.agents` and `.pi` of the project.
+3. For a project install, look in the `AGENTS.md` of the project for the block from `<!-- walkr:start -->` to `<!-- walkr:end -->`. Compare the block with the texts of the setup in `<clone>/src/setup.js`: `AGENTS_BLOCK` and the older ones in `PRIOR_AGENTS_BLOCKS`.
+   - The text between the markers is the same as one of them: delete the block with both marker lines.
+   - The block also holds other text: delete the two marker lines and the lines that are the same as in the setup text. Keep every other line.
+   - You are not sure: keep the whole block. An agent shows it to the user and asks.
+4. For an install for all projects, delete the recorded files in `~/.codex` and `~/.agents`. Skip this step when another install that uses these folders stays.
+5. Keep the clone of the kit. Keep any clone that an install or a changed skill that stays uses. Only a clone with `install.sh` and `src/` at its top holds Walkr alone. List your own work in such a clone:
+
+   ```sh
+   cd <clone>
+   git status --short --ignored=matching --untracked-files=all
+   git log --oneline HEAD --branches --not --remotes
+   git stash list
+   git worktree list
+   ```
+
+   The build made `app/node_modules/`, `app/build/` and `app/.svelte-kit/`. An empty `AGENTS.md` comes from the setup. The last command always names the clone itself. Every other line can be your work, for example a changed skill, a commit that you did not push, a stash or a linked worktree. In a clone with no remote, the log lists every commit. Keep the clone when you need something in the lists, when you are not sure, or when a command fails.
+
+   Warning: Step 6 deletes everything in the clone, also changed skill files.
+6. Delete the clone only when step 5 gives no reason to keep it. An agent first shows the lists and waits until the user confirms that nothing in the clone is needed.
+
+### Other installs
+
+| Install | Steps |
+| --- | --- |
+| `--skip-setup` | Do steps 1, 5 and 6. The install wrote no skills. |
+| [Manual install](#manual-install) | Do steps 1, 4, 5 and 6. After step 1, or when the script cannot run, use `readlink` on `walkr`, `walkr-compare` and `walkr-feedback` in `<bin>`. The script misses a link whose path goes through a symbolic link. Under the condition of step 1, delete a link that points to the exact file that the manual steps name for this command. |
+| A program called the setup, as in [Install for a Pi profile](docs/modes.md#install-for-a-pi-profile) | Skip step 1: the setup makes no command links. Find out which options the program gave. With `global: true`, do step 4 in the folder `home` in place of `~`. Without `home`, that is the home folder of the user who ran the program. With `piAgentDir`, delete the recorded files in that Pi profile, unless an install that stays uses it. Without `global: true`, do steps 2 and 3 in the project. Then do steps 5 and 6. |
 
 ## Manual install
 
-Use these steps when `install.sh` cannot run.
+Use these steps when `install.sh` cannot run. They install the skills for your user.
 
 ```sh
-cd ~/walkr
+cd <clone>
+mkdir -p ~/.local/bin
 ln -s "$PWD/src/cli.js" ~/.local/bin/walkr
 ln -s "$PWD/src/walkr-compare.js" ~/.local/bin/walkr-compare
 ln -s "$PWD/src/walkr-feedback.js" ~/.local/bin/walkr-feedback

@@ -26,12 +26,13 @@ DEV_ONLY_TARGETS = ()
 # Environment names of Pi and of the kit text beside the manifest names.
 # `PI_CODING_AGENT_` is the prefix that the inventory command of the install text prints.
 LAUNCH_ENV = frozenset({"PI_CODING_AGENT_DIR", "PI_MCP_CONFIG_MODE", "WIKI_HOME", "PI_CODING_AGENT_SESSION_DIR",
-                        "PI_CODING_AGENT_"})
+                        "PI_CODING_AGENT_", "PI_TELEMETRY", "TENANTEXT_ANTHROPIC_USAGE", "TENANTEXT_COPILOT_USAGE"})
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})\s*([A-Za-z0-9_-]*)")
 HEADING = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
 SPAN = re.compile(r"(`+)(.+?)\1")
 LINK = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
-ENV_NAME = re.compile(r"\b((?:TENANTEXT|PI|WIKI)_[A-Z0-9_]+)\b")
+# A name that `.md` follows is a file, for example `WIKI_SCHEMA.md`. After `$` or `${` it is a variable.
+ENV_NAME = re.compile(r"(?:(?<=\$)|(?<=\$\{)|\b(?![A-Z0-9_]+\.md\b))((?:TENANTEXT|PI|WIKI)_[A-Z0-9_]+)\b")
 
 
 def slug(text):

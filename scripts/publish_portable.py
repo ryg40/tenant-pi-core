@@ -34,7 +34,7 @@ import edition_check  # noqa: E402
 from check import stamp_path  # noqa: E402
 from publish_check import (  # noqa: E402
     EDITIONS, EDITION_ALLOW_REL, EDITION_LIST_REL, check, edition_excludes, excluded_files, public_report,
-    publish_files, tracked_files,
+    publish_files, require_local_deny, tracked_files,
 )
 
 DEFAULT_NAME = "tenant-pi portable"
@@ -712,6 +712,7 @@ def main(argv=None):
     branch = default_branch(args.edition) if args.branch is None else args.branch
     check_snapshot_branch(ROOT, branch, edition=args.edition)
 
+    require_local_deny(ROOT)
     if git("status", "--porcelain", "--untracked-files=all"):
         raise SystemExit("working tree not clean: commit or stash first; the snapshot comes from HEAD only")
     head = git("rev-parse", "HEAD")

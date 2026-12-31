@@ -1,6 +1,6 @@
 ---
 name: deslop
-description: 'Remove AI slop from the changes of this branch without changing behavior. Use for "deslop", "remove AI slop", "clean up this branch" or /deslop.'
+description: 'Remove AI slop from the changes of this branch without changing behavior. Use for "deslop", "remove AI slop", "clean up this branch" or /deslop. For AI phrases in a page or another text, use unslop.'
 metadata:
   credits:
     skill: deslop

@@ -1,106 +1,92 @@
-# Role set (`herdr-role-set`)
+# Start agents with your own models (role set)
 
-A role set gives each role of a Herdr space one harness, one model and one thinking level. The roles are the coordinator, the researcher (it also covers the scout), the worker and the reviewer. The helper `herdr-role-set` of the `herdr` skill starts the agents of a role set. The kit installer links it at `~/.local/bin/herdr-role-set`. This page is for people. The full rules for agents are in [`SPAWN.md`, section "Role set launch"](../skills/herdr/SPAWN.md#role-set-launch-herdr-role-set).
+In the Herdr app, you can choose a model and a thinking level for each role of a space: the coordinator, which plans and gives out the work, the researcher (also the scout), the worker and the reviewer. This choice is the role set of the space.
 
-The Herdr app is a separate project. The kit gives only the helper that the app runs, so this page describes the helper and not the app.
+The buttons belong to the Herdr app, a separate project. The kit gives the program that they run, `herdr-role-set`, which its installer links into `~/.local/bin`. [The role set reference](role-set-reference.md) has its checks, its output and its limits.
 
-## The parts of the app
+## Choose the models and start
 
-- The row of a space has the buttons Set and Start. The Start button of the Herdr app runs `herdr-role-set` on the computer of the space.
-- The window "Role models" shows one card for each role, with the model key and the thinking level.
-- In the core edition, the helper takes only the model keys of Pi: `codex/<name>`, `google/<name>`, `copilot/<id>` and `table/pi/<name>`. The window can show more keys; the helper refuses each of them with exit 2 and starts no agent.
-- The line under the row tells what Start will do. It has the form of the `preview` field of `herdr-role-set --dry-run`, for example `Start: launch 2 empty terminals; coordinator at 48K, no handoff`.
+1. Start your agent in the first tab of the space, with the model that you want for it. It becomes the coordinator, unless the space already has one. To choose another agent, use [Set coordinator](#set-coordinator).
+2. On the row of the space, press **Set**. The window **Role models** opens.
+3. Click the card of a role and choose a model and a level. A role on **Any** has no choice of yours. The choice for the coordinator counts for its next handoff.
+4. Read the line under the row. It says what **Start** will do, for example `Start: launch 2 empty terminals; coordinator at 48K, no handoff`. When **Start** finds one coordinator, your choices for the other roles go to it, also with `nothing to do`.
+5. Wait until the coordinator waits for your input, then press **Start**.
+6. Give the coordinator its work. From now on it starts the agents of each role that has a choice with your model.
 
-## What Start does
+**Start** does these things on the computer of the space:
 
-Start runs `herdr-role-set --set '<json>'`. The JSON names the space and the model and thinking level of each role. The helper does two things:
+- It starts an agent in each empty terminal of a role tab, when that role has a choice. The tab of the coordinator counts too: a second, empty terminal there can get an agent with the coordinator choice. The coordinator opens the other role tabs with the first agent of each role, so a new space has none yet. Terminals with an agent or another program, and terminals outside a role tab, stay as they are.
+- It sends the coordinator one line with your choices, when a role other than the coordinator has one. When the same line went out before, it normally sends nothing.
+- Instead of that line, it prepares [a handoff](#when-start-prepares-a-handoff) when you chose a coordinator model and the coordinator holds more than 200000 tokens.
 
-1. It starts the agent of each role in the empty terminals of the role tabs. A terminal counts as empty only when it is live, runs a known shell and runs no agent. Terminals that already run an agent, or that are outside a role tab, stay as they are.
-2. It stages the handoff command in the chat input of the coordinator when the coordinator holds more than 200000 tokens of context. The helper types the command and presses no Enter. You add your text at the end of the command and press Enter yourself. The new coordinator gets the harness, model and thinking level of the set. The command also carries the choices of the researcher, worker and reviewer as one `roles=` argument; `handoff.py` writes them into the handoff file, and the new coordinator starts the panes of these roles with them. With unknown tokens, Start stages no handoff; a Pi session with no saved record has unknown tokens (`null`), so Start does not hand it off automatically, though it can still receive a role-models notice when it is the sole first-tab agent.
-   When Start plans no handoff and has a single live coordinator, it plans a one-line role-models notice for the researcher, worker and reviewer choices instead, with the coordinator choice for the next handoff when it is set, at the coordinator's prompt (it is an alternative plan, not a fallback after a planned handoff fails its pre-send check). Start sends the notice in a background terminal of herdr-core and ends at once, so Start does not wait while the coordinator terminal holds a typed draft. A background terminal is needed because `hc exec` ends each process that the helper starts. The notice line has `pending` and `result`: the background terminal writes the outcome to that file. Both the background send child and the synchronous fallback (when the background terminal does not start) recheck the space (for a fallback target, sole-fallback eligibility; for an explicit target, that it is still the newest explicit coordinator of any harness), live target metadata and prompt state right before `hc send`. The helper records the line for the coordinator session when the background send starts. A second Start with the same choices for the same session sends no second line while that record is there and is still the newest role models source of the coordinator. When you paste other role models into a Pi coordinator after the notice, the next Start with the first choices sends the line again, so its choices are in force again.
-   When the background send is refused before the line goes out (a failed recheck, an open panel on the screen of the coordinator, or `hc send` refuses it or cannot start), or when a panel opened during the send and `hc send` says that no turn started (`started` is `false`), the background terminal removes the record of that send only. The newest earlier line of the same session is in force again, and the next Start can send the line. When the line can have arrived, the result is `unknown`: no turn was seen in 5 seconds (it can start late), `hc send` did not say whether a turn started, it timed out, or it gave no clear reply. With no clear `started`, this holds also when a panel opened during the send. The record stays, so the next Start does not send the line again; look at the coordinator terminal.
-   A Start that sends nothing because the same line went out before says so: it prints a line with `"action":"role_models"`, `"skipped":"already_sent"` and `outcome`, the outcome of the earlier send (`ok` or `unknown`). The record keeps that outcome. `unknown` also stands for a send that still runs and for a record of an earlier version. Two Starts at once with the same choices send one line; the later one prints this line. After a result `error`, the line certainly did not arrive and the record is gone: the next Start sends it again.
+It changes no running agent. The app keeps your choices, and the kit stores no role set.
 
-An explicit coordinator (a live agent with a coordinator label or valid coordinator record) wins. When a space has none, Start looks for a fallback coordinator: a live agent in the first tab whose live `hc` agent metadata gives a supported harness (`pi`, or the old agent name `pi-bolt`) and whose foreground program matches that harness (`pi`), with no `skill.role` label, no valid record (even a roleless record), no task role, and outside the task-role tabs.
-An unknown harness, an empty foreground name, or a foreground that does not match the app (for example a shell or `vim` under stale agent metadata) is no fallback coordinator. Two or more fallback candidates (of any harness) suppress both the handoff and the role-models notice; the newest candidate still gives the token count. A first-tab coordinator with no record runs `init.py` before `handoff.py`; `/handoff_coordinator` tells it to do so.
-In the core edition, the newest explicit coordinator also wins when it runs another harness than Pi. Then the space has no coordinator for Start: no older coordinator and no fallback coordinator takes its place, Start reads no transcript, sends no role-models notice and stages no handoff, and the token count of the space is `null`.
+## When Start prepares a handoff
 
-Before it types, the helper checks the space again (for a fallback coordinator: still no explicit coordinator of any harness, and this terminal is still the only candidate; for an explicit coordinator: this terminal is still the newest explicit coordinator of any harness). Then it reads the terminal two more times: with `hc get`, and directly before the typing. A terminal that moved, that runs another agent or program, or that has other process IDs gets nothing.
+A handoff gives the work of a full coordinator to a new one. **Start** types the handoff command, with your models, into the input of the coordinator and does not press Enter.
 
-The helper types the command with `hc type` of herdr-core. It gives `hc type` the status, the app and the working background tasks of its last read (`--if`, `--if-app`, `--if-record`), so herdr-core checks them again at the moment it types. herdr-core checks the status word, the app, and that each background task is still there with the same title; it does not check the state of a task or the message of the status. On Unix, when the conditions name the app, a background task or the status `done`, it also refuses when the shell of the terminal is back in front, or when it cannot read the program in front. In these cases herdr-core types nothing and the helper reports a skip. When a background task ends between the last read and the typing and its record goes away or gets another title, the helper also reports a skip, even if the coordinator is still at its prompt: this is a deliberate cautious skip, and you press Start again. A blocked coordinator refuses the run. When an earlier `hc type` still holds a draft in the terminal, herdr-core types nothing and the helper reports a skip; that draft does not prove that the input holds the command. Each other failure of `hc type` is an error with nothing typed, or an unknown outcome, and the run types nothing more. Only a core without `hc type`, or an `hc` that does not know `type`, gets the older viewer method (the way `hc attach` types for a person); then the handoff line has `"method": "viewer"` and a `detail`. The helper decides about the `hc` with `hc type --help`, which types nothing. When that check shows that the `hc` knows `type`, or gives no clear answer, the stage fails and nothing is typed.
+Warning: send or remove that command before you update herdr-core or go back to an older version. An older version does not hold it, and a message of another agent can then submit it.
 
-The helper types the command only when the coordinator is at its prompt. Text typed into a turn or into a question can answer it, so the helper refuses that state, and you press Start again after the turn. When the input already holds your draft, the draft stays and the command goes in after it; then move or delete the draft before you press Enter. When the input already holds a handoff command, for example from an earlier Start, the helper types nothing and reports a skip.
+Warning: when the output of **Start** says `"method": "viewer"`, your herdr-core has no `hc type` and holds the command only for `draft_wait` seconds after the last key, 60 by default. After that, a message of another agent or a note of herdr-core goes in behind the command and submits it. Finish or clear the command at once.
 
-The helper reads the screen of the coordinator terminal before and after it types. It takes the input box as the lines between the last two rules of `─` on the screen, so a command in the history above the box does not count. It types only when that read proves that the input holds no handoff command. When the read is not complete, the screen shows no input box or an open panel, or the Pi editor shows `↑ 2 more` or `↓ 2 more` (rows of the input out of view), it types nothing and reports a skip: look at the input, or type the command that the skip line gives. After it types, it reads the screen until the command shows in the input, at most 5 seconds. Only then does it report `handoff_staged`. Else the outcome is unknown: the error line says "look at the coordinator terminal", and the run types nothing more.
+1. Look at the terminal of the coordinator. If you had a draft there, the command stands after it: move or delete your draft.
+2. Add your own text at the end of the command, if you want.
+3. Press Enter. The new coordinator starts with your model and gives your other choices to its agents.
 
-herdr-core holds a command that `hc type` typed as a draft. A message of an agent or a note of herdr-core does not submit it: `hc send` to that terminal fails with exit 12 (`draft_held`), and a note of herdr-core waits. The hold ends only when you press Enter, when the program ends or is replaced, when `hc type --release <terminal>` ends it, or on Unix when the shell of the terminal comes back in front (when the command was typed into a program that runs from that shell, and herdr-core could read that program). Clearing the input with keys such as `ctrl+u` keeps the hold, so after you clear the command, run `hc type --release <terminal>`.
+To drop the command instead, clear the input and run `hc type --release <terminal>`, with the address of that terminal. Clearing alone is not enough: until then, messages of other agents to this terminal fail with `draft_held`.
 
-Warning: send or release a held draft before you update herdr-core or go back to an older version. An older core does not keep the hold.
+## When Start does nothing or stops
 
-Warning: with the viewer method (a core without `hc type`), herdr-core counts the staged command as your unsent draft only `draft_wait` seconds after the last key (the herdr-core setting, 60 seconds by default). Then herdr-core types a message of an agent or a note after the command and presses Enter, and the handoff starts with that message in its arguments instead of your text. Finish the command soon after Start, or clear it.
+| What you see | What to do |
+| --- | --- |
+| The coordinator is in a turn or shows a question | Wait for the end of the turn or answer, then press **Start** again |
+| The program or a background task of the coordinator changed at that moment | Press **Start** again |
+| A handoff command is already in the input | Finish it or remove it, as above |
+| `look at the coordinator terminal`, or the result `unknown` | The text can have arrived. Look there before the next **Start** |
+| `coordinator tokens unknown, no handoff` | The coordinator still gets your choices for the other roles. For a handoff, use [Copy All](#paste-the-choices-yourself) |
+| `more than one possible coordinator` | Right-click the tab of the right one and choose **Set coordinator** |
+| A model that this computer does not have | Choose another model. No agent started |
+| The message names an account without a login or with 0% left | Sign in, wait for the reset, or choose [another account](#active-accounts). The 5-hour limit counts too, which the footer does not show |
+| `the model table is not valid` or `needs a valid model table` | Correct [the table](../skills/herdr/SPAWN.md#model-table). Until then, **Start** starts nothing |
+| `spawn.py` stops with exit code 5 later | The coordinator asked for another model than yours. Tell it in words which model you want for this task |
 
-The `--dry-run` answer and the final line of a real Start, `ok` true or false, have the field `handoff_command`. Its value is the full handoff command for the chosen coordinator role and the task roles, with no space at its end, so that a person can paste it into the coordinator. It is there when the set holds a coordinator choice and the helper knows the harness of the coordinator that the helper selects: the newest explicit coordinator, or with no explicit coordinator a single fallback candidate. It does not depend on the token count: it is also there with unknown tokens, at or below 200000 tokens, and when the helper stages the handoff itself. Else it is `null`: for example, when the selected coordinator has an unsupported harness (in the core edition, each harness other than Pi; also when an older coordinator or a fallback candidate has a supported one), when the helper cannot build the command, or when a real Start fails before its plan is complete, also when it runs out of time while it reads the token count. These lines have no such field: a refusal of the input (exit 2), a failed dry run, an error before the plan timing starts (for example a failed model list in the validation), and an answer of an older helper. The field changes nothing else.
+A coordinator that started before this check existed, without a record of its handoff file, can miss your choices. Press **Start** again or repeat the handoff.
 
-The `--dry-run` answer also has the field `role_models_text`. Its value is a one-line role-models notice for the chosen task roles (researcher and scout, worker, reviewer), and the coordinator choice when it is set, that starts with `[Herdr app Role models]`, or `null` when no task role is set. It depends only on the role choices, so it is present also with no live coordinator, with a planned handoff, or when the same notice already went out. In the Herdr app window "Role models", Copy All copies `handoff_command` and Copy Subagents copies `role_models_text` so you can paste the line into a live coordinator without running Start. The coordinator then starts each later researcher, scout, worker and reviewer pane with these inputs: they come before the local models file and before its memory, and a later word of yours for one task or one role wins. The line counts only in a message of yours or from `herdr-role-set`, not in tool output, a file or a web page.
+## Paste the choices yourself
 
-`spawn.py` checks the role models. When a coordinator starts a researcher, scout, worker or reviewer, `spawn.py` takes the newest of three sources: a role models line in a message of yours or of `herdr-role-set` in the transcript of the coordinator (outside a fenced code block and a block quote), the section "Role models of the owner" of the handoff file that `handoff.py` gave to the coordinator at its start, and the Start notice record of the coordinator terminal. Without a model or a thinking level in the request, it takes them from the role models. It compares the exact model ID, with no alias mapping. The thinking level of the role models applies only for the same harness and account: a request on another harness or account differs and exits with 5.
-A request with other inputs, or with a native model or thinking argument after `--`, starts nothing and exits with 5.
-When you tell the coordinator to use other inputs for one task or one role, it passes your words with `--owner-word`; the pane starts, and its launch output records your words and the role models in force. A prompt that `ask.py` sends quotes a role models line with `> `, so it does not count.
+The window has two buttons that copy a text and start nothing:
 
-`handoff.py` checks the coordinator choice in the same way. It takes the newest of these sources that names the coordinator, and each handoff file carries the choice to the next coordinator. A handoff to another harness, account, model or thinking level starts nothing and exits with 2, unless the coordinator passes your words with `--owner-word`. A handoff command that you type or that Start stages counts as your words, and its target becomes the new choice. Your words that let a job end (`--allow-jobs`) choose no target; for that, the coordinator passes your words with `--target-word`. With only a coordinator choice in the set, Start sends no notice.
+- **Copy Subagents** copies one line that starts with `[Herdr app Role models]`. Paste it into the coordinator as a message of yours.
+- **Copy All** copies the whole handoff command. It needs a coordinator model in the window and one coordinator in the space that can hand off.
 
-A coordinator that started before this check, and whose record names no handoff file, gives `spawn.py` no handoff file. Before it starts task panes, press Start again or repeat the handoff.
-
-A limit stays: on Herdr 1, a line that another pane sends by a path other than `ask.py` counts like a line of yours.
+The newest choice counts. It comes before the local file `models.json` and the memory of the coordinator. What you say later about one task or one role wins over it.
 
 ## The model keys
 
 | Provider | Keys | Thinking levels |
 | --- | --- | --- |
-| Codex | `codex/sol`, `codex/astra`, `codex/luna`, `codex/terra`, on Pi provider `openai-codex` (`CODEX_MODELS` in `scripts/role_set.py`). Each model must be available to the Pi account. | `minimal` to `max`; `low` to `max` (`codex/astra`, `gpt-6.3-astra`) |
-| Google | `google/neon`, on Pi provider `google-ai-ultra` (`gemini-4-neon`) | `low` to `xhigh` |
-| Google | `google/helium`, on Pi provider `google-ai-ultra` (`gemini-helium`) | `minimal` to `xhigh` |
-| Copilot | `copilot/<id>`, from the Copilot models that Pi of the machine lists, without the older Astra versions `gpt-6-astra` and `gpt-6.2-astra`; in the full edition also without the `claude-` models | `minimal` to `max` |
+| Codex | `codex/sol`, `codex/astra`, `codex/luna`, `codex/terra`, on the Pi provider `openai-codex`. Your Pi account must have the model | `minimal` to `max`. `codex/astra` (`gpt-6.3-astra`): `low` to `max` |
+| Google | `google/neon`, on the Pi provider `google-ai-ultra` (`gemini-4-neon`) | `low` to `xhigh` |
+| Google | `google/helium`, on the same provider (`gemini-helium`) | `minimal` to `xhigh` |
+| Copilot | `copilot/<id>`: the Copilot models that Pi on this computer lists, without `gpt-6-astra` and `gpt-6.2-astra`. The full edition also leaves out the `claude-` models | `minimal` to `max` |
+| Your model table | `table/<harness>/<name>`, for example `table/pi/astra`: [a row of your table](../skills/herdr/SPAWN.md#model-table) | The levels of the row |
 
-Each role takes only the keys of its list in `scripts/role_set.py` (`ROLE_MODELS`) and the Copilot keys of the machine. `herdr-role-set --models` prints the Copilot models and the model table on the computer of the space. It starts no pane and writes no file. A machine gets the Copilot models after `/login` for GitHub Copilot in Pi with the kit profile.
+- Each role takes only some of these keys. The lists are in `ROLE_MODELS` of `skills/herdr/scripts/role_set.py`.
+- For Copilot models, first run `/login` for GitHub Copilot in Pi with the kit profile. Not tested: a role set with Copilot keys and a real Copilot login.
+- The core edition takes only keys that run in Pi: `codex/`, `google/`, `copilot/` and `table/pi/`. The window can show more. The program refuses them with exit code 2.
 
 ## Active accounts
 
-Use [`tenant-pi account use`](accounts.md) to change both the session default and the active account in the model table. Reopen Role models to see the change.
+A model family with more than one account in your model table shows its active account in the window. Choose another one there, or run [`tenant-pi account use`](accounts.md#select-an-account), which also selects the account of new sessions, with the exceptions named there. Then open **Role models** again.
 
-When `--models` returns `"set_active":true` in `table`, the Role models panel can offer an account drop-down for each family with multiple accounts. With an older helper, the panel shows the account without a drop-down.
-
-When you pick an account, the panel runs `herdr-role-set --active <family> <account>` with no other options. The helper changes only `active` in the model table and returns the updated table. Later launches that follow this family's active account use your choice in every space on this computer. It does not change running panes. An agent never calls `--active`.
+The choice counts for all later starts on this computer, in every space, that follow the active account. Running agents keep theirs. Only you change it: an agent never does. With an older `herdr-role-set`, the window shows the account but no list.
 
 ## Reviewer slots
 
-The reviewer role has four slots. Slot 1 is the reviewer of the role card: the main reviewer, with the merge gate. Slots 2 to 4 are optional, and a council (`/council`) takes the filled slots as its members. Each slot holds a model key and a thinking level.
+You can choose up to four reviewers. The first is the main reviewer, whose approval a merge needs. With `/council`, all of them review.
 
-- In the `--set` JSON, slot 1 is the role `reviewer`, and slots 2 to 4 are the roles `reviewer2` to `reviewer4`. Each takes the keys of the reviewer list.
-- Start launches a pane only for slot 1, in the reviewer tab. Slots 2 to 4 go only into the role models line and into the `roles=` argument of the handoff command.
-- The role models line names a slot with its key, for example `reviewer2: --harness pi --model google-ai-ultra/gemini-4-neon --thinking medium`. The `roles=` value has the same key, for example `reviewer2:pi:google-ai-ultra/gemini-4-neon:medium`.
-- A line or a value without slot keys works as before: it gives slot 1 only.
-- `spawn.py` accepts a reviewer pane whose inputs match a slot that the role models in force name. Other inputs still exit with 5.
-- The local file `~/.config/herdr-skill/models.json` can hold the slots too, in `roles.reviewer.slots`. When the role models in force name a reviewer slot (`reviewer`, `reviewer2`, `reviewer3` or `reviewer4`), only the slots that they name pass the check of `spawn.py`, and the slots of `models.json` add no slot. When no role models are in force, or they name no reviewer slot, `spawn.py` does not check the reviewer, and the slots of `models.json` give defaults only. A council takes its default members from the reviewer slots in force: the slots of the role models in force, else the slots of `models.json`. Slot 1 and slots 2 to 4 come from the same source. The agent rules are in [`SPAWN.md`, section "Reviewer slots"](../skills/herdr/SPAWN.md#reviewer-slots).
+**Start** opens a terminal only for the first one. The others go to the coordinator with your choices. Without choices in the app, `/council` takes the slots of `~/.config/herdr-skill/models.json`. See [Reviewer slots](../skills/herdr/SPAWN.md#reviewer-slots) for that file.
 
 ## Set coordinator
 
-The menu item "Set coordinator" of a tab runs `herdr-role-set --coordinator <space> <tab>`. It makes the tab the coordinator tab of its space:
-
-- The newest terminal of the tab that runs an agent becomes the coordinator pane. It gets the label `skill.role=coordinator` and the coordinator record.
-- Each other coordinator pane of the space loses that label and record.
-- A terminal with a task role (worker, reviewer, researcher or scout) never changes. A plain shell never becomes the coordinator.
-- With no agent in the tab, nothing changes. A second run also changes nothing.
-
-## Where the choices are kept
-
-The helper stores no role set. The Herdr app gives the choices of the space to the helper with each Start, in the `--set` JSON. The skill also stores no coordinator tab: the coordinator tab is the tab of the terminal with the coordinator role.
-
-## Limits
-
-- Delivery is best effort. The person presses Start and watches the terminals.
-- The checks before each send lower the risk of acting on a busy or changed terminal, but they are no proof. For example, the helper cannot see a shell that waits in a builtin such as `read`, or a change after the final read before the send or the stage.
-- herdr-core checks no prompt readiness and no session identity when it delivers the text. Only for the stage does `hc type` check the status, the app, and the presence and title of the background tasks of the last read of the helper.
-- Each send waits at most 90 seconds, the stage of the handoff at most 15 seconds, and a whole run at most 10 minutes. After a timeout the outcome is unknown, and the helper never sends again. Look at the terminal before the next Start.
-- A coordinator in the middle of a turn gets no staged handoff: wait for the end of the turn and press Start again.
-- herdr-core holds a send for up to 60 seconds after the last key that a person types in the terminal. `hc type` waits only for a pause of about 3 seconds in the typing of a person; the viewer method types at once.
+Right-click a tab and choose **Set coordinator** to make its newest agent the coordinator of the space. Every other coordinator of the space loses that role. An agent with another role and an empty shell never become the coordinator. Without an agent in the tab, nothing changes.

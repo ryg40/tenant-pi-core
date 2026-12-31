@@ -87,6 +87,75 @@ def local_log_path(project, env=None):
     return os.path.join(config_dir(env), "logs", project, "DUMMIES.md")
 
 
+# The fields of a row of the share, each with its complete form. `older` is a list too: the entries that never go.
+SHARE_FIELDS = {
+    "url": r"https?://[A-Za-z0-9.:\[\]-]+(?:/[A-Za-z0-9._~-]+)*/api/v1",
+    "repository": r"(?!\.)[A-Za-z0-9._-]+/(?!\.)[A-Za-z0-9._-]+",
+    "name": r"[a-z0-9][a-z0-9_-]{0,63}",
+    "computer": r"[a-z0-9][a-z0-9_-]{0,31}",
+    "token_file": r"/[^\x00-\x1f]+",
+    "id": r"[0-9a-f]{32}",
+}
+
+
+def share_path(env=None):
+    """The settings of `share.py`: one row for each main checkout. No file and no row mean off."""
+    return os.path.join(config_dir(env), "share", "share.json")
+
+
+def share_rows(env=None):
+    """Each row of the settings of the share. A link, a file that Git tracks or a file that is not valid stops with 3."""
+    path = share_path(env)
+    try:
+        if os.path.islink(path):
+            raise ValueError
+        with open(path, encoding="utf-8") as handle:
+            rows = json.load(handle)
+        if not isinstance(rows, dict):
+            raise ValueError
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        raise Stop(3, f"the settings of the share are a link, not readable or not valid: {short(path)}") from None
+    tracked = git("-c", "safe.directory=*", "ls-files", "--error-unmatch", "--", os.path.basename(path),
+                  cwd=os.path.dirname(path))
+    if tracked is None or tracked.returncode == 0:
+        raise Stop(3, f"Git tracks the settings of the share, and a file of a repository never turns it on: {short(path)}")
+    return rows
+
+
+def share_mark(common):
+    """The file in the shared Git directory with the id of the row. It ties the row to this repository."""
+    return os.path.join(common, "dummies-share")
+
+
+def share_row(root, common, env=None):
+    """The row of a main checkout, or None: the share is off. The row counts only with the same id in the shared Git
+    directory. A repository without that file and without a row that can be read never had the share: off, no message."""
+    try:
+        with open(share_mark(common), encoding="utf-8") as handle:
+            mark = handle.read(100).strip()
+    except FileNotFoundError:
+        mark = None
+    except (OSError, UnicodeError):
+        mark = ""
+    try:
+        row = share_rows(env).get(os.path.realpath(root))
+        if row is not None and not (isinstance(row, dict) and isinstance(row.get("older"), list) and all(
+                isinstance(row.get(key), str) and re.fullmatch(form, row[key]) for key, form in SHARE_FIELDS.items())):
+            raise Stop(3, f"the row of this checkout is not valid in {short(share_path(env))}")
+    except Stop:
+        if mark is None:
+            return None
+        raise
+    if row is None and mark is not None:
+        raise Stop(3, "this checkout moved after `share.py on`, or it is a copy. The user can run `share.py on` or "
+                      "`share.py off` here")
+    if row is not None and row["id"] != mark:
+        raise Stop(3, "another repository is at this path. The user can run `share.py on` or `share.py off` here")
+    return row
+
+
 def git(*arguments, cwd=None):
     """The finished Git command, or None when it did not run. The directory names the repository, no GIT_* variable."""
     env = {key: value for key, value in os.environ.items()

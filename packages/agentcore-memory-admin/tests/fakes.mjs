@@ -167,3 +167,26 @@ export function privateRegistry(change = (value) => value) {
   const value = change({ ...example(), memory: { region: "us-east-1", memoryId: "mem-PRIVATE01" } });
   return { file, value, read: () => JSON.stringify(value) };
 }
+
+/** True when the rendered policy allows `action` for these context keys. Only the operators that the renderer writes, by the
+ * IAM documents: every operator and key must match, `ForAllValues` is true for an absent key, `Null` `"false"` requires the key.
+ * It is no proof of AWS: which values the service puts into a key is an assumption of `updateContext`. */
+export function allows(document, action, context) {
+  const values = (key) => context[key] ?? [];
+  const like = (pattern) => pattern.split("*").map((part) => part.replace(/[^\w/-]/g, "\\$&")).join(".*");
+  const matches = (patterns, value) => patterns.some((pattern) => new RegExp(`^${like(pattern)}$`).test(value));
+  const operators = {
+    StringLike: (key, patterns) => values(key).length === 1 && matches(patterns, values(key)[0]),
+    "ForAllValues:StringLike": (key, patterns) => values(key).every((value) => matches(patterns, value)),
+    Null: (key, expected) => String(values(key).length === 0) === expected,
+  };
+  return document.Statement.some((statement) => statement.Effect === "Allow" && statement.Action.includes(action)
+    && Object.entries(statement.Condition).every(([operator, block]) =>
+      Object.entries(block).every(([key, expected]) => operators[operator](key, expected))));
+}
+
+/** The condition keys of one `BatchUpdateMemoryRecords` request: the values of the two request fields of all its records. */
+export const updateContext = (records) => ({
+  "bedrock-agentcore:namespace": records.flatMap((item) => item.namespaces ?? []),
+  "bedrock-agentcore:sourceNamespace": records.flatMap((item) => item.sourceNamespaces ?? []),
+});

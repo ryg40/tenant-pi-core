@@ -159,6 +159,13 @@ def kept_entry(old):
     return entry
 
 
+def need_scrypt(lost):
+    """Stop 3 when this Python cannot hash the admin key: it can make no key, and a server in it can check none."""
+    if not login_lib.available():
+        raise Stop(3, 'this Python has no hashlib.scrypt (an OpenSSL build of Python has it; on macOS use the Python '
+                      f'of the macOS guide of the kit); {lost}')
+
+
 def new_login(data, port, old, lost, fresh=False, *, rotate=False):
     """Make a new key and write it into its store. Returns the item reference.
 
@@ -169,9 +176,7 @@ def new_login(data, port, old, lost, fresh=False, *, rotate=False):
     with the new key alone and a new generation. On a failure after the `pending` write, the `pending` entry stays, so
     the key of the store works. With `fresh`, the key goes into a new item of the store of the setting, as at a first
     start. `lost` says what did not happen on a failure before any write."""
-    if not login_lib.available():
-        raise Stop(3, 'this Python has no hashlib.scrypt (an OpenSSL build of Python has it; on macOS use the Python '
-                      f'of the macOS guide of the kit); {lost}')
+    need_scrypt(lost)
     setting = key_store_setting(data)
     keep = 'active' if old is None or fresh else kept_entry(old)
     current = None if old is None or fresh else (old['pending']['store'] if keep == 'pending' else old['store'])
@@ -222,6 +227,7 @@ def new_login(data, port, old, lost, fresh=False, *, rotate=False):
 def ensure_login(data, port):
     """The first start: a new key when no verifier file exists. Returns the item of a new key, or None."""
     if verifier_path().exists():
+        need_scrypt('no server started')
         if login_lib.read_verifier(verifier_path()) is None:
             raise Stop(2, f'the verifier file {verifier_path()} is not valid; run servr login rotate')
         return None
@@ -1111,6 +1117,8 @@ def main(argv=None):
     install_group.add_argument('--ci', action='store_true',
                                help='always run npm ci --ignore-scripts --include=dev before building')
     args = parser.parse_args(argv)
+    if args.command != 'start':  # Only the server gets the key of Web Push, also when the shell of the caller has it.
+        os.environ.pop(edition.PRIVATE_ENV, None)
     commands = {'setup': cmd_setup, 'start': cmd_start, 'off': cmd_off, 'stop': cmd_off, 'status': cmd_status,
                 'walkr-url': cmd_walkr_url, 'events': cmd_events, 'login': cmd_login, 'migrate': cmd_migrate,
                 'travelr': cmd_travelr, 'push-keygen': cmd_push_keygen, 'build': cmd_build}

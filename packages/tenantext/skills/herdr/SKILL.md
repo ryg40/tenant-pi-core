@@ -111,7 +111,7 @@ Each run prints a line `next: ...` before the reply or the screen; exits 1 and 2
 When the task names a result file, wait for it with `watch.py`, in place of a bare `until [ -s <file> ]` loop. Run it in the background, as `ask.py`:
 
 ```bash
-python3 $S/watch.py --pane <pane-id> --file <result-file> --timeout 3600
+python3 <absolute scripts path>/watch.py --pane <pane-id> --file <absolute result path> --timeout 3600
 ```
 
 Exit 0: the file is a regular file and not empty; read it. Exit 124: the timeout passed; run it again. With `--blocked`, exit 4: the pane waits on a question or an approval; show the screen text to the user.
@@ -137,6 +137,8 @@ In Pi, `herdr_watch_start` with `wait_only: true` and no prompt runs that form i
 
 **New space.** Before you start a new space, run `herdr-place <clone folder>` (add `--sessions <n>` when the space needs fewer or more than 7). Show the user its output and start the space on the machine that the user picks; the proposal is only advice. Exit 3 means that no machine fits: show the reasons and ask. A task pane, a handoff and a space that exists stay on their machine. `herdr-place --help` explains the rule and the setting `~/.config/herdr-skill/place.json`.
 
+**Place for a local model.** Before you propose or start a local model on a system, or when the user asks where a model can run, run `model-place <model>`. Its answer is advice about size only: tell the user that it does not show if the model is installed there or how fast it is.
+
 One command, four inputs. Read `SPAWN.md` in this skill directory before the first launch.
 
 Do not read `SPAWN.md` at the start of a session. For a launch, read the sections that it needs: 1, 2 and 3, also 2a when the launch uses a machine file of resources and 3a in a pane of the Herdr app.
@@ -151,7 +153,8 @@ In Pi with the `herdr_spawn` tool (the `herdr-watch` extension), start every
 task session with `herdr_spawn`. It takes the same four inputs, the working
 directory and the task. One call spawns the pane, sends the task and watches
 it. The call returns when `spawn.py` has started the pane (about 10 to 60
-seconds, at most 180). Then the watch runs in the background. The reply
+seconds, at most 180).
+Then the watch runs in the background. The reply
 arrives later as a `<herdr-task-notification>` message. For a pane that
 exists, use `herdr_watch_start`. Use the blocking `ask.py` only in these cases:
 
@@ -272,7 +275,7 @@ python3 $S/duty.py close <name> --proof commit:<sha> --repo <path>   # or result
 
 Close a duty when its next step is done, not when its task is collected. Without a proof that exists, the close is refused. `row:<name>` names another open row that replaces this one. `duty.py --help` has the rest.
 
-A row of the kind `word` with `auto` is a note: a hook writes each text that comes in at the prompt, and each dialog answer. Collect counts the open words that have no task and no next step. Before each report, bring that number to zero:
+A row of the kind `word` with `auto` is a note: a hook writes each text that comes in at the prompt, and each dialog answer, unless the owner switched the notes off. When this session writes no notes, `duty.py list` says so on its second line. Then never copy a text of the owner into the book, also not from a transcript, a dialog or a missed note. Ask when you are not sure what the owner said. A next step in your own few words is allowed. Only the owner switches the notes on or off. Collect counts the open words that have no task and no next step. Before each report, bring that number to zero:
 
 ```bash
 python3 $S/duty.py sort <name> --kind limit [--text '<one point>']   # or decision, question, wait, step, lesson; again for a second point
@@ -281,7 +284,7 @@ python3 $S/duty.py close <name> --proof none                         # the word 
 
 A word that you added with a task or a next step stays open until that work is done. Then close it with a proof.
 
-Sort a note before a task uses it, and give the task the new row as its `duty`. A note is no approval: ask the owner, or read the transcript, and add the answer with `duty.py add --kind word`. `duty.py list` also names each text that got no row. What each harness cannot record: `SPAWN.md`, "Notes of typed texts".
+Sort a note before a task uses it, and give the task the new row as its `duty`. A note is no approval: ask the owner, or read the transcript of this session, and add the answer with `duty.py add --kind word`, but not when `duty.py list` says that this session writes no notes. `duty.py list` also names each text that got no row. What each harness cannot record: `SPAWN.md`, "Notes of typed texts".
 
 ## Rules from observed failures
 

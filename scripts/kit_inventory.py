@@ -124,7 +124,8 @@ PLUGIN = "computer-use-linux@computer-use-linux"
 # The Walkr commands that install.sh links into ~/.local/bin, with their files in packages/walkr/src.
 WALKR_LINKS = (("walkr", "cli.js"), ("walkr-compare", "walkr-compare.js"), ("walkr-feedback", "walkr-feedback.js"))
 # The Herdr skill commands that install.sh links into ~/.local/bin, with their files in packages/tenantext.
-HERDR_LINKS = (("herdr-role-set", "skills/herdr/scripts/role_set.py"), ("herdr-place", "skills/herdr/scripts/place.py"))
+HERDR_LINKS = (("herdr-role-set", "skills/herdr/scripts/role_set.py"), ("herdr-place", "skills/herdr/scripts/place.py"),
+               ("model-place", "skills/herdr/scripts/model_place.py"))
 # The commands of the retired Walkr modes (packages/walkr/CHANGELOG.md). An earlier install linked them and wrote one
 # skill for each; install.sh removes its own links, and the Walkr setup removes its own unchanged skills.
 WALKR_RETIRED = (("walkr-core", "walkr-core.js"), ("walkr-double", "walkr-double.js"),
@@ -1761,14 +1762,15 @@ def launcher_state(inv, runtime, shell=None):
     setup = "    exec /bin/sh " + shlex.quote(str(inv.kit / "install.sh")) + " --upgrade " + inv.name + " --shell "
     setups = [setup + one + ' "$@" ;;' for one in ((shell,) if shell in ("bash", "zsh") else ("bash", "zsh"))]
     expected = ["unset PI_CODING_AGENT_SESSION_DIR",
-                '      set -- --extension "$tenant_chat_extension" "$@"']
+                '        set -- --extension "$tenant_chat_extension" "$@"',
+                '    case ${HOME-} in /*) tenant_roam_chat=$HOME/.local/share/tenant.hc-start/pi-chat.ts ;; esac']
     if runtime is not None:
-        credsync = shlex.quote(str(inv.kit / "packages/tenantext/skills/herdr/scripts/credsync-launch.sh"))
         account = shlex.quote(str(inv.kit / "packages/tenantext/scripts/account.mjs"))
         expected += [kit_commands.path_line(inv.home, runtime), "  account)",
                      "    exec node " + account + " " + shlex.quote(str(runtime)) + " " + inv.name + ' "$@" ;;',
-                     "  exec /bin/sh " + credsync + " " + shlex.quote(str(runtime)) + ' "$@"',
-                     "exec " + shlex.quote(str(runtime)) + ' "$@"']
+                     *kit_commands.start_lines(runtime)]
+        if edition_has(inv.kit, "agy"):
+            expected.append('if [ "${1-}" = agy ]; then')
     defaults = runtime is not None and kit_commands.current(inv.home, inv.name, runtime)
     return state(True, works, sources=[path], change=not works or not defaults or any(line not in lines for line in expected)
                  or not any(line in lines for line in setups))

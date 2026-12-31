@@ -5,7 +5,7 @@ description: >
 allowed-tools: Bash(node *ov-memory-doctor.mjs*)
 ---
 
-<!-- The tenant-pi kit changed this file: Reduced tool set of a kit pane. See ../../README.md. -->
+<!-- The tenant-pi kit changed this file: Reduced tool set of a kit pane, options of the first run, install by the kit. See ../../README.md. -->
 
 # OpenViking Context Doctor
 
@@ -21,7 +21,10 @@ A Pi pane that the kit starts offers only some OpenViking tools on purpose; the 
 
 ## Step 1 — run the doctor
 
-Run the one command for the host this session runs in:
+Run the one command for the host this session runs in. Run it in the project that has the problem, and add `--json --offline` to the first run:
+
+- `--json`: keep it in every run. The text report prints parts of the API keys. The kit removes them from the JSON report of its own doctor. The doctor of another host can still print them there. In the JSON report, the level `fail` is ✗ and `warn` is ⚠.
+- `--offline`: leave it out only when the offline report shows no cause and the connection or the key needs a test. The doctor then sends the key to the configured server.
 
 | Host | Command |
 |---|---|
@@ -39,9 +42,11 @@ Run the one command for the host this session runs in:
 On the hosts of the first row the doctor ships in the same plugin as this skill, two directories above it.
 With `OPENVIKING_HOME` set, the `~/.openviking` copies live under it instead. Options: `--json` (machine-readable), `--offline` (skip network probes), `--timeout <ms>` (per probe, default 5000), `--no-color`.
 
-The report has sections such as Environment, Plugin install, Configuration, Workspace, Connection, Server health and Recent activity, and a Summary listing every ✗/⚠ with a fix. Read the whole report before acting: one root cause usually shows up in several sections (a bad key → "api key rejected" + "system/status → 401").
+The report has sections such as Environment, Plugin install, Configuration, Workspace, Connection, Server health and Recent activity. In the JSON report, read every finding in `sections[].findings[]`: `level`, `title`, and `detail` and `fix` when they are present. Only the text report ends with a Summary that lists every ✗/⚠ with a fix. Read the whole report before acting: one root cause usually shows up in several sections (a bad key → "api key rejected" + "system/status → 401").
 
-The API key is never printed in full. Three-segment keys are shown as `account=<a> user=<u> secret=abcd…wxyz` (the first two segments are base64url identity, decoded so the user can see which account/user the key claims). Other shapes are shown as `abcd…wxyz (N chars, unsupported format)`. Keep it that way in anything you show the user.
+The text report never prints the API key in full. Three-segment keys are shown as `account=<a> user=<u> secret=abcd…wxyz` (the first two segments are base64url identity, decoded so the user can see which account/user the key claims). Other shapes are shown as `abcd…wxyz (N chars, unsupported format)`. Keep it that way in anything you show the user.
+
+**Install by the tenant-pi kit.** In the report, `pluginRoot` then ends with `packages/openviking-pi`. Pi loads the extension from that folder, so the finding `the extension is not installed where pi discovers it` is expected. Skip it and its fix, and go on with the next finding. The OpenViking installer is only for other installs: in the kit, use `docs/memory-modules.md` of the kit clone for an install problem.
 
 ## Step 2 — map findings to causes
 

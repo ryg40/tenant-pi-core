@@ -120,14 +120,14 @@ This repository does not depend on the upstream package. It ships only these fiv
 
 ## `pstack` from `cursor/plugins`
 
-The skills `arena` and `sharpen` in `skills/coordinator-skills/` are adapted from the skills of the same names. Each `CREDITS.md` lists the changes.
+The skills `arena`, `sharpen`, `technical-writing` and `unslop` in `skills/coordinator-skills/` are adapted from the skills of the same names. Each `CREDITS.md` lists the changes.
 
 - Project: https://github.com/cursor/plugins
 - Upstream path: `pstack/skills`
-- Upstream commit: `3f7f415a493a0d5d42c8a178469f0146e8e7f6a1`
+- Upstream commit: `3f7f415a493a0d5d42c8a178469f0146e8e7f6a1` for `arena` and `sharpen`, `af458a9b16b38f5777f6961c27cd628910380dfa` for `technical-writing` and `unslop`
 - License: MIT
 - Copyright: 2026 Lauren Tan
 
 The full upstream license text is in [`licenses/pstack-MIT.txt`](licenses/pstack-MIT.txt).
 
-This repository does not depend on the upstream package. It ships only these two skills.
+This repository does not depend on the upstream package. It ships only these four skills.

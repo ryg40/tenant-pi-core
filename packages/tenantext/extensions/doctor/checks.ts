@@ -123,16 +123,19 @@ export async function runChecks(options: DoctorOptions = {}): Promise<Check[]> {
 	// Copilot: probe every local source read-only and report which one the meter will use.
 	const copilot = await readCopilotMeter({ dir, env, readCredential: () => readCredential("github-copilot"), readPiSettings: () => readJson(join(dir, "settings.json")), fetcher: options.fetcher });
 	if (copilot.settings.mode === "off") add("copilot", "info", `Copilot meter is off in ${copilot.path}.`);
+	else if (copilot.settings.unreadable) add("copilot", "warn", `${copilot.path} cannot be read or parsed. Until you repair it, a Copilot meter that starts now sends no login.`);
 	else if (!copilot.provider) add("copilot", "info", "No Copilot provider configured in Pi. The Copilot meter stays hidden. Use /login github-copilot to add one.");
 	else if (copilot.source) {
 		const source = copilot.source;
-		const windows = copilot.windows.map(w => `${w.label} ${Math.round(w.remainingPercent)}%`).join(", ") || "all quotas unlimited";
+		const windows = copilot.windows.map(w => `${w.label} ${Math.round(w.remainingPercent)}%`).join(", ") || (copilot.unlimited ? "all quotas unlimited" : "GitHub reported no quota to show");
 		const pinned = [source.id, ...copilot.settings.sources.filter(s => s !== source.id)];
 		const fix = !existsSync(copilot.path) ? { description: `Write ${copilot.path} with ${source.id} first`,
 			apply: () => writeJson(copilot.path, { mode: "auto", sources: pinned, ...(source.domain !== "github.com" ? { domain: source.domain } : {}), pollSeconds: copilot.settings.pollSeconds }) } : undefined;
 		add("copilot", "ok", `Copilot meter: ${source.label}${copilot.plan ? `, plan ${copilot.plan}` : ""}, ${windows}.`, fix);
-	} else if (!copilot.tried.length) add("copilot", "warn", `Copilot provider configured (${copilot.provider}), but no credential was found. Use /login github-copilot.`);
+	} else if (!copilot.tried.length && copilot.withheld) for (const line of copilot.withheld) add("copilot", "warn", line);
+	else if (!copilot.tried.length) add("copilot", "warn", `Copilot provider configured (${copilot.provider}), but no credential was found. Use /login github-copilot.`);
 	else add("copilot", "warn", `Copilot provider configured (${copilot.provider}), but the usage endpoint refused every local credential (${copilot.tried.join("; ")}). The footer shows an error chip.`);
+	if (copilot.tried.length) for (const line of copilot.withheld ?? []) add("copilot", "info", line);
 	// Only Pi can resolve and refresh the Google login. The shell doctor stays local.
 	if (!googleUsageEnabled(dir)) add("google-ultra", "info", "The Google AI Ultra meter is off.");
 	else if (!hasGoogleLogin(readCredential(GOOGLE_PROVIDER))) add("google-ultra", "info", "No Google AI Ultra login. Use /login google-ai-ultra and /reload.");

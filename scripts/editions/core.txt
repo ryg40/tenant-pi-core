@@ -46,11 +46,14 @@ packages/tenantext/test/claude-file-fixture.ts
 packages/tenantext/test/claude-keychain.test.ts
 packages/tenantext/test/claude-panel.test.ts
 packages/tenantext/test/claude-permission-profile.test.ts
+packages/tenantext/test/claude-question-record.test.ts
 packages/tenantext/test/claude-reply-colors.test.ts
 packages/tenantext/test/claude-session-record.test.ts
 packages/tenantext/test/claude-slot.test.ts
 packages/tenantext/test/claude-statusline.test.ts
 packages/tenantext/docs/claude-accounts.md
+packages/tenantext/docs/claude-accounts-maintenance.md
+packages/tenantext/docs/claude-accounts-reference.md
 packages/agent-mail/claude-code/
 packages/agent-mail/.claude-plugin/
 packages/agentcore-claude/
@@ -66,6 +69,7 @@ packages/memory-chain/src/hook.mjs
 packages/memory-chain/skills/
 packages/memory-chain/tests/mcp.test.mjs
 packages/memory-chain/tests/claude-hook.test.mjs
+packages/memory-chain/docs/claude-code-and-agy.md
 
 # The hooks that hold a carried goal in Claude Code and agy, and their tests (a Pi coordinator holds it itself)
 packages/tenantext/extensions/goal/carry.ts
@@ -85,7 +89,8 @@ tests/test_kit_aws_claude.py
 # no event), so the core has no use for it
 packages/tenantext/owner-popup/
 packages/tenantext/docs/owner-popup.md
-packages/tenantext/docs/images/owner-rail-suggestion.png
+packages/tenantext/docs/owner-popup-protocol.md
+packages/tenantext/docs/owner-popup-reference.md
 packages/tenantext/test/owner-popup.test.ts
 
 # Claude Code harness of the herdr skill (_common.EDITION_HARNESSES offers claude only when this file is present)
@@ -102,6 +107,14 @@ packages/servr/server/queue_front.py
 packages/servr/server/rail_front.py
 packages/servr/server/websocket.py
 packages/servr/docs/chat-websocket.md
+packages/servr/docs/chatr.md
+packages/servr/docs/chatr-routes.md
+packages/servr/docs/chatr-owner-rail.md
+packages/servr/docs/chatr-push.md
+packages/servr/docs/chatr-development.md
+packages/servr/docs/chatr-setup.md
+packages/servr/docs/tailscale.md
+packages/servr/docs/tailscale-reference.md
 
 # servr phone pages: the classic Chatr page and the app chat route, the PWA service worker
 # (web/chat-markdown.js stays: the kept Configuratr pages and their test load it.)
@@ -123,6 +136,7 @@ packages/servr/app/tests/chat.test.ts
 
 # The full edition drives the downstream release trial.
 scripts/core_test_vm.py
+docs/guides/release-vm-trial.md
 tests/test_core_test_vm.py
 
 # phone tools and their tests
@@ -141,6 +155,9 @@ tests/fixtures/chat-stream-v1.jsonl
 docs/guides/agy.md
 docs/guides/aws-claude-code.md
 docs/guides/claude-code.md
+docs/guides/privacy-claude-agy.md
 packages/tenantext/docs/claude-code.md
+packages/tenantext/docs/claude-code-maintenance.md
+packages/tenantext/docs/claude-code-use.md
 packages/tenantext/docs/images/role-set-example-spaces.png
 packages/tenantext/skills/herdr/AGY.md

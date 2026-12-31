@@ -15,6 +15,8 @@ export const DEFAULT_SETTINGS: TenantextSettings = { rules: true, guard: true, d
 
 /** Pi event bus name for a decisions toggle. The value is `{ enabled: boolean }`. Callers apply it without a restart. */
 export const DECISIONS_EVENT = "tenantext:decisions";
+/** The goal extension tells the context meter the handoff limit of this terminal in tokens, or undefined for none. */
+export const HANDOFF_LIMIT_EVENT = "tenantext:context:handoff-limit";
 
 export function stateDir(): string {
 	return join(agentDir(), "tenantext");

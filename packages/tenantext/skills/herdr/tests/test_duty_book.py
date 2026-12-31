@@ -57,6 +57,116 @@ class DutyBook(unittest.TestCase):
         for number, text in enumerate(texts):
             self.assertEqual(self.word(text), texts[:number + 1])
 
+    def test_the_switch_of_the_owner_stops_the_notes_also_later_in_a_session_that_was_there(self):
+        """Each harness gives its input to duty.py word, which alone decides."""
+        path, transcript = os.path.join(self.state_dir, "duty-notes.json"), os.path.join(self.root, "agy.jsonl")
+        scripts = os.path.dirname(self.watch)  # the core edition has only Pi
+        harnesses = ["pi", *(name for name in ("claude", "agy") if os.path.exists(os.path.join(scripts, f"harness_{name}.py")))]
+
+        def send(me, text, only=harnesses, steps=1, broken=False):
+            """Every file of the state folder with its content, after the input came in through each harness."""
+            for name in only:
+                given = {"pi": {"text": text}, "claude": {"hook_event_name": "UserPromptSubmit", "prompt": text},
+                         "agy": {"conversationId": me, "invocationNum": 0, "initialNumSteps": steps, "lastUserInput": text,
+                                 "transcriptPath": transcript}}[name]
+                given = json.dumps(given)
+                subprocess.run(self.argv("word", "--hook", name, "--parent", str(os.getpid())), text=True, capture_output=True,
+                               env=dict(self.env, HC_TERMINAL_ID=me), input=given[:-3] if broken else given, timeout=60)
+            found = {}
+            for folder, _, names in os.walk(self.state_dir):
+                for name in names:
+                    with open(os.path.join(folder, name), encoding="utf-8") as f:
+                        found[os.path.join(folder, name)] = f.read()
+            return found
+
+        def rows():
+            book = os.path.join(self.folder, "tasks.json")
+            return self.book().get("duties", {}) if os.path.exists(book) else {}
+
+        def stores(me, text, only=harnesses, steps=1):
+            for name in only:
+                old = rows()
+                send(me, text, [name], steps)
+                self.assertEqual([row["text"] for key, row in rows().items() if key not in old], [text], name)
+
+        def switch(value):
+            self.assertEqual(self.duty("notes", value, me="").returncode, 0)  # the shell of the owner
+
+        def newest(pane, field="newest"):
+            created = str(self.live(pane)["created_ms"])
+            return json.loads(self.duty("newest", SPACE, "--pane", pane, "--created", created).stdout).get(field)
+
+        def agy_row(step, source, kind, at):
+            return json.dumps({"step_index": step, "source": source, "type": kind, "created_at": at}) + "\n"
+
+        def write(text):
+            with open(transcript, "w", encoding="utf-8") as f:
+                f.write(text)
+
+        def start(pane, seconds=5):
+            created = int((time.time() + seconds) * 1000)
+            self.terminal(pane, "coordinator", None, app="pi", created=created)
+            self.record(pane, role="coordinator", session="primary", created_ms=created)
+
+        fresh = {"HERDR_SKILL_STATE_DIR": os.path.join(self.root, "fresh")}  # a new install: no file, no pane record
+        self.assertEqual(self.duty("notes", "off", me="", env=fresh).returncode, 0)
+        self.assertIn("off", self.duty("notes", me="", env=fresh).stdout)
+        self.record("tA", role="coordinator", session="primary", created_ms=self.live("tA")["created_ms"])
+        stores("tA", "first")  # no switch was ever used
+        self.assertIsNotNone(newest("tA"))
+        switch("off")
+        before = send("tA", "")
+        self.assertEqual(send("tA", "private"), before)
+        self.assertEqual(send("tA", "private", broken=True), before)
+        self.assertIsNone(newest("tA"))
+        for damaged in ("{", '{"notes": "of", "at": 1}', '{"notes": "on", "at": true}', '{"notes": "on", "at": NaN}'):
+            with self.subTest(damaged=damaged):
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(damaged)
+                before = send("tA", "")
+                self.assertEqual(send("tA", "private"), before)
+                self.assertIsNone(newest("tA"))
+        switch("off")
+        switch("on")
+        before = send("tA", "")
+        self.assertEqual(send("tA", "private"), before)  # held, or given again
+        self.assertEqual(send("tA", "private", broken=True), before)
+        self.assertIsNone(newest("tA"))
+        start("tB")  # the next coordinator
+        typed = agy_row(0, "USER_EXPLICIT", "USER_INPUT", "2100-01-01T00:00:00Z")
+        write(typed)
+        stores("tB", "second")
+        self.assertGreater(newest("tB"), json.loads(before[path])["at"])
+        if "agy" in harnesses:  # a new terminal goes on with an old conversation, and agy gives its last text again
+            old = agy_row(0, "USER_EXPLICIT", "USER_INPUT", "2020-01-01T00:00:00Z")
+            model = agy_row(1, "MODEL", "PLANNER_RESPONSE", "2020-01-01T00:00:01Z")
+            write(old + model)
+            before = send("tB", "", only=["agy"])
+            self.assertEqual(send("tB", "private", only=["agy"], steps=2), before)
+            write(old + model + agy_row(2, "USER_EXPLICIT", "USER_INPUT", "2100-01-01T00:00:00Z"))
+            stores("tB", "third", ["agy"], 3)
+            # No proof: no text, but one note with the time, which newest counts.
+            for label, content, steps in (("old row", old, 1), ("no file", None, 1), ("empty file", "", 1),
+                                          ("no row after a good turn", typed, 3)):
+                with self.subTest(label):
+                    write(content or "")
+                    if content is None:
+                        os.unlink(transcript)
+                    before, count, began = send("tB", "", only=["agy"]), newest("tB", "missed"), time.time()
+                    after = send("tB", "private", only=["agy"], steps=steps)
+                    note, = [json.loads(after[name]) for name in after if name not in before]
+                    self.assertEqual(set(note), {"id", "at"})
+                    self.assertEqual({name: after[name] for name in before}, before)
+                    self.assertEqual(newest("tB", "missed"), count + 1)
+                    self.assertGreaterEqual(newest("tB"), began)
+        self.assertNotIn("private", "".join(send("tB", "").values()))
+        # The clock goes back before `notes on`: a terminal that is there does not count as newer.
+        switch("off")
+        start("tC", 900)
+        switch("on")
+        before = send("tC", "")
+        self.assertEqual(send("tC", "private"), before)
+
     def test_a_note_and_a_row_sorted_from_it_are_no_proof(self):
         self.word("merge it")
         note, = self.book()["duties"]

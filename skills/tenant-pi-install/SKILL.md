@@ -23,7 +23,7 @@ Use your question tool, or plain text during bootstrap. Offer two to four concre
 - "Native provider, the Tenantext gateway, or a direct provider?" "How will the key reach the Pi process?" Follow [the first start](../../INSTALL.md#first-start).
 
 Use `--upgrade` or `--new`, `--shell`, `--with`, `--runtime`, `--yes` and `--dummies` for non-interactive runs. `--with all` omits `computer-use-macos`, `memory-search`, `agent-mail`, `commandr`, `confluence` and the AWS rows.
-On Linux, `--with all` and `--with computer-use` approve desktop control. On macOS, name `computer-use-macos` in `--with` only after explicit approval. Review proposed settings changes; preserve legacy package filters. Use [the macOS replacement steps](../../UPDATE.md#replace-the-macos-desktop-package) instead of a direct `pi install` for that module. An upgrade keeps the directory and adds missing files. Shell setup follows profile success and backs up the startup file before replacing its managed block.
+On Linux, `--with all` and `--with computer-use` approve desktop control. On macOS, name `computer-use-macos` in `--with` only after explicit approval. Review proposed settings changes; preserve legacy package filters. Use [the macOS replacement steps](../../docs/guides/one-time-update-steps.md#2026-12-20-replace-the-macos-desktop-package) instead of a direct `pi install` for that module. An upgrade keeps the directory and adds missing files. Shell setup follows profile success and backs up the startup file before replacing its managed block.
 
 Record each check that did not run as "not run". End with the profile name, path, alias, startup file and command to load the alias.
 

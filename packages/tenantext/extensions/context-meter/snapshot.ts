@@ -127,10 +127,12 @@ export interface ContextState {
   weights: number[] | undefined;
   thresholds: { prepare: number; transition: number; critical: number };
   guidance: string;
+  /** The limit in tokens at which a coordinator gets the order to hand off, or undefined in every other session. */
+  handoff?: number;
   /** Latest decision-model suggestion, or undefined when off, pending, timed out or not confident. */
   nextMove?: NextMove;
 }
-export function contextState(s: Snapshot, settings: Settings, nextMove?: NextMove): ContextState {
+export function contextState(s: Snapshot, settings: Settings, nextMove?: NextMove, handoff?: number): ContextState {
   return {
     used: s.used, window: s.window, percent: s.percent, stage: s.stage, system: s.system,
     systemWarning: s.system !== undefined && s.system >= settings.systemPromptWarningTokens,
@@ -138,5 +140,6 @@ export function contextState(s: Snapshot, settings: Settings, nextMove?: NextMov
     thresholds: { prepare: settings.preparePercent, transition: settings.transitionPercent, critical: settings.criticalPercent },
     guidance: guidance[s.stage],
     ...(nextMove ? { nextMove } : {}),
+    ...(handoff ? { handoff } : {}),
   };
 }

@@ -8,7 +8,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "packages/tenantext/skills/coordinator-skills/dummies"
 FILES = ("SKILL.md", "REPORT.md", "COMPACT.md", "DETAILED.md", "SYNTAX.md", "LOG.md", "page-template.md", "CREDITS.md",
-         "scripts/state.py", "scripts/page.py", "agents/openai.yaml")
+         "scripts/state.py", "scripts/page.py", "scripts/share.py", "agents/openai.yaml")
 
 spec = importlib.util.spec_from_file_location("dummies_page_contract", SKILL / "scripts/page.py")
 page = importlib.util.module_from_spec(spec)

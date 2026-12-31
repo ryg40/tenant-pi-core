@@ -2,6 +2,7 @@
 import contextlib
 import io
 import os
+import shlex
 from pathlib import Path
 import shutil
 import subprocess
@@ -40,7 +41,11 @@ class ScanScopeTests(unittest.TestCase):
         self.base = self.git("rev-parse", "HEAD")
         (self.root / "scripts").mkdir()
         (self.root / "scripts/scan.sh").write_text(
-            '#!/bin/sh\nprintf "%s\\n" "$@" >>calls\ncat >scanned\n')
+            # The real script gives the level of a ref; the stub has a filled list and records only the scans.
+            '#!/bin/sh\ncase $1 in\n'
+            f'ref-level) exec sh {shlex.quote(str(ROOT / "scripts/scan.sh"))} "$@" ;;\n'
+            'local-list) exit 0 ;;\nesac\n'
+            'printf "%s\\n" "$@" >>calls\ncat >scanned\n')
 
     def git(self, *args):
         return subprocess.run(["git", *args], cwd=self.root, env=self.env,
@@ -118,7 +123,8 @@ class ScanScopeTests(unittest.TestCase):
                 else:
                     summary = f"{count} commits, first {commits[0]} last {commits[-1]}"
                 self.assertIn(f"pre-push: result pass; range {summary}; level warn", result.stderr)
-        (self.root / "scripts/scan.sh").write_text("#!/bin/sh\nexit 2\n")
+        (self.root / "scripts/scan.sh").write_text(
+            "#!/bin/sh\n[ \"$1\" != ref-level ] || { echo warn; exit 0; }\nexit 2\n")
         result = subprocess.run(["sh", str(ROOT / "scripts/git-hooks/pre-push"), "scratch"],
                                 cwd=self.root, env=self.env,
                                 input=f"refs/heads/topic {tip} refs/heads/topic {self.base}\n",
